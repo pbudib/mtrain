@@ -1,0 +1,155 @@
+import base64
+import io
+import shutil
+import struct
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from mtrain import config as configmod
+from mtrain.render import MathHelper, Renderer, Terminal, text_width
+
+REPO = Path(__file__).resolve().parent.parent
+TEXT = ("Seja $f:[0,1]\\to\\mathbb{R}$ contínua, com $\\foo{x}$ e $\\frac{1}{$ no meio.\n\n"
+        "$$\\int_0^1 f(x)\\,dx = \\frac{1}{2}$$\n\nFim da afirmação.")
+
+
+def renderer(mode="auto", terminal=None, **render):
+    cfg = configmod.load()
+    cfg.values["render"].update({"mode": mode, **render})
+    out = io.StringIO()
+    return Renderer(cfg, out, terminal or Terminal(is_tty=False, columns=80)), out
+
+
+def test_text_mode_typesets_in_unicode():
+    r, out = renderer("text")
+    r.markdown(TEXT)
+    text = out.getvalue()
+    assert "f:[0,1] → ℝ contínua" in text
+    assert "∫₀¹ f(x) dx = 1/2" in text
+    assert "Fim da afirmação." in text and "\x1b" not in text
+
+
+def test_unsupported_and_damaged_math_degrade_visibly():
+    r, out = renderer("text")
+    r.markdown(TEXT)
+    text = out.getvalue()
+    assert "\\foo{x}" in text                 # unknown command: kept, not dropped
+    assert "$\\frac{1}{$" in text             # damaged: shown as source
+
+
+def test_raw_mode_shows_source():
+    r, out = renderer("raw")
+    r.markdown("Let $x^2$ be given.")
+    assert "$x^2$" in out.getvalue()
+
+
+def test_graphical_request_without_a_terminal_falls_back():
+    r, out = renderer("graphical")
+    assert r.mode == "text" and "graphical math unavailable" in r.notice
+    r.markdown(TEXT)
+    assert "ℝ" in out.getvalue()
+
+
+def test_missing_helper_falls_back(tmp_path):
+    term = Terminal(is_tty=True, columns=80, cell_w=10, cell_h=20, protocol="iterm")
+    r, out = renderer("graphical", term, helper=str(tmp_path / "nowhere"), color="#000000")
+    assert r.mode == "text" and "helper" in r.notice
+    r.markdown("Let $x^2$.")
+    assert "x²" in out.getvalue()
+
+
+def test_dead_helper_falls_back(tmp_path):
+    fake = tmp_path / "mtrain-math"
+    fake.write_text("#!/bin/sh\nexit 3\n")
+    fake.chmod(0o755)
+    term = Terminal(is_tty=True, columns=80, cell_w=10, cell_h=20, protocol="iterm")
+    r, out = renderer("graphical", term, helper=str(fake), color="#000000")
+    assert r.mode == "graphical"
+    r.markdown("Let $x^2$ and $$y_1$$ be given.")
+    text = out.getvalue()
+    assert "x²" in text and "y₁" in text and "1337" not in text
+
+
+def test_wrapping_respects_width_and_wide_text():
+    r, out = renderer("text", Terminal(is_tty=False, columns=40))
+    r.markdown("palavra " * 30 + "ação $x_n \\to x$ fim", indent=4)
+    lines = out.getvalue().rstrip("\n").split("\n")
+    assert len(lines) > 5 and all(text_width(line) <= 39 for line in lines)
+    assert all(line.startswith("    ") for line in lines)
+    assert text_width("ação") == 4 and text_width("x̄") == 1 and text_width("数学") == 4
+
+
+def test_lists_and_paragraphs_keep_their_breaks():
+    r, out = renderer("text")
+    r.markdown("Considere:\n\n(I) primeira;\n(II) segunda.\n\n**Pergunta** final")
+    assert out.getvalue() == "Considere:\n\n(I) primeira;\n(II) segunda.\n\nPergunta final\n"
+
+
+def test_rendering_never_raises():
+    r, out = renderer("text")
+    for nasty in ("$", "$$", "\\", "$\\begin{pmatrix}$", "![x](nowhere.png)", "*", "`", "$$\n$$",
+                  "a $ b $ c $ d", "\x00", "$}{$", None):
+        r.markdown(nasty)
+    assert "nowhere.png" in out.getvalue()
+
+
+@pytest.fixture(scope="session")
+def helper_path(tmp_path_factory):
+    if not shutil.which("go"):
+        pytest.skip("Go is not installed; the typesetting helper cannot be built")
+    target = tmp_path_factory.mktemp("helper") / "mtrain-math"
+    built = subprocess.run(["go", "build", "-o", str(target), "."], cwd=REPO / "mathrender",
+                           capture_output=True, text=True)
+    if built.returncode != 0:
+        pytest.skip(f"helper did not build: {built.stderr[:200]}")
+    return str(target)
+
+
+def png_size(b64):
+    data = base64.b64decode(b64)
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    return struct.unpack(">II", data[16:24])
+
+
+def test_helper_fills_whole_cells(helper_path):
+    helper = MathHelper(helper_path)
+    base = {"cw": 9, "ch": 19, "em": 18.0, "color": "#112233", "max_cols": 60, "baseline": 0.78}
+    inline, display, wide, empty = helper.render([
+        {**base, "tex": "x^2", "display": False},
+        {**base, "tex": r"\int_0^1 \frac{a}{b}\,dx", "display": True},
+        {**base, "tex": "+".join(["x_{%d}" % i for i in range(80)]), "display": True},
+        {**base, "tex": "", "display": False},
+    ])
+    assert inline["ok"] and inline["rows"] == 1
+    assert png_size(inline["png"]) == (inline["cols"] * 9, 19)
+    assert display["ok"] and display["rows"] >= 2
+    assert png_size(display["png"]) == (display["cols"] * 9, display["rows"] * 19)
+    assert wide["ok"] and wide["cols"] <= 60          # scaled down to fit the line
+    assert not empty["ok"]
+    again = helper.render([{**base, "tex": "x^2", "display": False}])
+    assert again[0] is inline                          # drawn once per process
+    helper.close()
+
+
+def test_graphical_mode_emits_inline_images(helper_path):
+    for protocol, marker in (("iterm", "\x1b]1337;File=inline=1"), ("kitty", "\x1b_Ga=T,f=100")):
+        term = Terminal(is_tty=True, columns=80, cell_w=10, cell_h=20, protocol=protocol)
+        r, out = renderer("graphical", term, helper=helper_path, color="#202020")
+        assert r.mode == "graphical"
+        r.markdown(TEXT)
+        text = out.getvalue()
+        assert text.count(marker) == 2                 # one inline, one display formula
+        assert "\\foo{x}" in text and "$\\frac{1}{$" in text    # the fallbacks still apply
+        assert "contínua" in text and "Fim da afirmação." in text
+        r.close()
+
+
+def test_inline_text_setting(helper_path):
+    term = Terminal(is_tty=True, columns=80, cell_w=10, cell_h=20, protocol="iterm")
+    r, out = renderer("graphical", term, helper=helper_path, color="#202020", inline="text")
+    r.markdown("Let $x^2$ and\n\n$$y^2$$")
+    text = out.getvalue()
+    assert "x²" in text and text.count("1337;File") == 1
+    r.close()

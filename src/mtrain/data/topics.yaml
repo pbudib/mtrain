@@ -1,0 +1,50 @@
+# Topic hierarchy. A dotted id is a child of its prefix: selecting `analysis`
+# also selects `analysis.real`. Copy this file to the bank root to customise
+# it; problems may use ids that are not listed here (mtrain validate warns).
+
+analysis: Analysis
+analysis.real: Real Analysis
+analysis.sequences-series: Sequences and Series
+analysis.multivariable: Multivariable Analysis
+analysis.measure: Measure and Integration
+analysis.functional: Functional Analysis
+analysis.complex: Complex Analysis
+analysis.numerical: Numerical Analysis
+
+algebra: Algebra
+algebra.linear: Linear Algebra
+algebra.groups: Group Theory
+algebra.rings: Ring Theory
+algebra.fields: Field Theory
+algebra.galois: Galois Theory
+algebra.representation: Representation Theory
+
+geometry: Geometry
+geometry.analytic: Analytic Geometry
+geometry.differential: Differential Geometry
+geometry.riemannian: Riemannian Geometry
+geometry.metric: Metric Geometry
+
+topology: Topology
+topology.general: General Topology
+topology.metric-spaces: Metric Spaces
+topology.algebraic: Algebraic Topology
+topology.differential: Differential Topology
+
+dynamics: Dynamical Systems
+dynamics.topological: Topological Dynamics
+dynamics.smooth: Smooth Dynamics
+dynamics.symbolic: Symbolic Dynamics
+dynamics.ergodic: Ergodic Theory
+
+probability: Probability
+probability.elementary: Elementary Probability
+probability.measure-theoretic: Measure-Theoretic Probability
+probability.stochastic-processes: Stochastic Processes
+
+number-theory: Number Theory
+combinatorics: Combinatorics
+ode: Ordinary Differential Equations
+pde: Partial Differential Equations
+logic: Logic and Foundations
+unclassified: Unclassified

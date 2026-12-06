@@ -1,0 +1,30 @@
+# mtrain configuration. Every setting is optional; the values shown are the
+# defaults. Location: ~/.config/mtrain/config.toml (or $MTRAIN_CONFIG).
+
+[paths]
+# The problem bank: a directory of Markdown problem files.
+# Default: ./questions/bank if it exists, else ~/.local/share/mtrain/bank.
+# bank = ""
+# Your personal records. Default: ~/.local/share/mtrain/records.sqlite.
+# database = ""
+
+[practice]
+record = false              # true: `mtrain practice` records without --record
+count = 10                  # problems per session; 0 = no limit
+duration = ""               # time limit, e.g. "90m"; empty = none
+topics = []                 # default topics, e.g. ["analysis", "algebra.groups"]
+include_unreviewed = false  # true: also draw problems whose text needs review
+
+[render]
+mode = "auto"               # auto | graphical | text | raw
+scale = 1.0                 # size of typeset mathematics relative to the terminal font
+color = "auto"              # auto = the terminal's own text colour, or "#rrggbb"
+inline = "image"            # image | text: inline formulas in graphical mode
+baseline = 0.78             # where the text baseline sits in a cell (0 = top, 1 = bottom)
+helper = ""                 # path to mtrain-math; empty = found on PATH
+
+[ui]
+editor = ""                 # empty = $VISUAL, then $EDITOR, then vi
+timer = "live"              # live | static | off  (recorded and timed sessions)
+color = true
+width = 88                  # widest text column
