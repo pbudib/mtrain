@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+build/
+dist/
+.pytest_cache/
+
+# Go helper build output
+/mathrender/mtrain-math
+/bin/
+
+# Personal data and local configuration: never commit
+*.sqlite
+*.sqlite-*
+*.db
+/config.toml
+/data/
+/backups/
+
+# Generated caches and temporary files
+.cache/
+*.tmp
+.DS_Store
+.claude/
