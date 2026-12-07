@@ -159,10 +159,60 @@ def test_report_counts(tmp_path):
     text = importing.write_report(report, root).read_text()
     assert "- Problems: 2" in text
     assert "Ready for practice (`status: ok`): 1" in text
-    assert "Left for manual inspection (`status: needs-review`): 1" in text
+    assert "Left for manual inspection (needs-review or draft): 1" in text
     assert "Classified by topic: 1 · unclassified: 1" in text
     assert "`exam-entry-2020-main-q02`" in text
     assert len(bankmod.load(root).problems) == 2       # the report is not mistaken for a problem
+
+
+def markdown(path, pid, statement, source=""):
+    path.write_text(f"---\nid: {pid}\nsource: {{reference: '{source}'}}\n---\n"
+                    f"## Problem\n{statement}\n", encoding="utf-8")
+
+
+def test_import_updates_generated_id_and_preserves_duplicate_credit(tmp_path):
+    root = tmp_path / "destination"
+    source = tmp_path / "exercise.md"
+    twin = tmp_path / "twin.md"
+    markdown(source, "", "Compute $f(x)$.", "Book A")
+    pid, = importing.import_markdown(source, root).created
+    markdown(twin, "twin", "Compute $f(x)$.", "Book B")
+    assert importing.import_markdown(twin, root).duplicates == [("twin", pid)]
+    assert importing.import_markdown(source, root).unchanged == [pid]
+    markdown(source, "", "Compute $f(0)$.", "Book A")
+    assert importing.import_markdown(source, root).updated == [pid]
+    problem, = bankmod.load(root).problems
+    assert problem.id == pid and problem.statement == "Compute $f(0)$."
+    assert problem.other_sources == [{"reference": "Book B"}]
+
+
+def test_import_indexes_only_text_actually_present_in_the_bank(tmp_path):
+    root = tmp_path / "bank"
+    incoming = tmp_path / "incoming"
+    incoming.mkdir()
+    first = incoming / "a.md"
+    markdown(first, "first", "Find $x$.")
+    importing.import_markdown(incoming, root)
+    markdown(first, "first", "Find $y$.")
+    markdown(incoming / "b.md", "second", "Find $x$.")
+    markdown(incoming / "c.md", "third", "Find $X$.")
+    report = importing.import_markdown(incoming, root)
+    assert report.updated == ["first"] and report.created == ["second", "third"]
+    local = root / "imported" / "a.md"
+    markdown(local, "first", "Edited by hand.")
+    markdown(first, "first", "Find $z$.")
+    markdown(incoming / "d.md", "fourth", "Find $z$.")
+    report = importing.import_markdown(incoming, root)
+    assert report.kept_local == ["first"] and report.created == ["fourth"]
+
+
+def test_force_cannot_overwrite_another_problem_at_the_same_path(tmp_path):
+    jsonl, root = setup(tmp_path, [record(1)])
+    importing.import_legacy(jsonl, root)
+    write_jsonl(jsonl, [record(1, id="unrelated", statement_md="Another question.")])
+    report = importing.import_legacy(jsonl, root, force=True)
+    assert len(report.rejected) == 1 and "already occupied" in report.rejected[0]
+    assert list(bankmod.load(root).by_id) == [record(1)["id"]]
 
 
 def test_source_names_come_from_the_map_beside_the_jsonl(tmp_path):

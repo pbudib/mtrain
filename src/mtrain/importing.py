@@ -24,6 +24,8 @@ from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
+import yaml
+
 from . import bank as bankmod
 from .bank import Problem
 
@@ -49,6 +51,7 @@ class Report:
     duplicates: list[tuple[str, str]] = field(default_factory=list)   # (dropped id, kept id)
     rejected: list[str] = field(default_factory=list)        # could not be imported, with reason
     problems: list[Problem] = field(default_factory=list)    # everything considered
+    considered: int = 0
 
     def summary(self) -> str:
         return (f"{len(self.created)} created, {len(self.updated)} updated, "
@@ -62,9 +65,10 @@ def _hash(text: str) -> str:
 
 def content_key(p: Problem) -> str:
     """Identity of a problem's text, for conservative duplicate detection:
-    the statement and choices, ignoring case and whitespace only."""
+    the statement and choices, ignoring whitespace differences. Case matters
+    in mathematical notation, including when it appears outside math spans."""
     blob = p.statement + "\n" + "\n".join(f"{label}|{body}" for label, body in p.choices)
-    return _hash(re.sub(r"\s+", " ", blob).strip().casefold())
+    return _hash(re.sub(r"\s+", " ", blob).strip())
 
 
 def _load_state(root: Path) -> dict:
@@ -205,11 +209,19 @@ def legacy_to_problem(q: dict, sources_rel: str = "..",
 
 
 def _place(root: Path, problem: Problem, relpath: Path, state: dict, existing: dict[str, Path],
-           report: Report, force: bool) -> None:
+           report: Report, force: bool) -> bool:
+    path = existing.get(problem.id, root / relpath)
+    if problem.id not in existing and path.exists():
+        report.rejected.append(f"{problem.id}: destination {path} is already occupied")
+        return False
+    entry = state.get(problem.id, {})
+    # Source metadata is YAML and can include values such as unquoted dates.
+    if "merged_sources_yaml" in entry:
+        for source in yaml.safe_load(entry["merged_sources_yaml"]):
+            if source != problem.source and source not in problem.other_sources:
+                problem.other_sources.append(source)
     text = bankmod.serialize(problem)
     new_hash = _hash(text)
-    path = existing.get(problem.id) or root / relpath
-    entry = state.get(problem.id, {})
     if path.is_file():
         current = path.read_text(encoding="utf-8")
         current_hash = _hash(current)
@@ -220,12 +232,14 @@ def _place(root: Path, problem: Problem, relpath: Path, state: dict, existing: d
             report.updated.append(problem.id)
         else:
             report.kept_local.append(problem.id)
-            return                     # leave the state alone: the file is the user's now
+            return False
     else:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
         report.created.append(problem.id)
-    state[problem.id] = {"written": new_hash, "path": str(path.relative_to(root))}
+    state[problem.id] = {**entry, "written": new_hash, "path": str(path.relative_to(root))}
+    existing[problem.id] = path
+    return True
 
 
 def _existing_paths(root: Path) -> dict[str, Path]:
@@ -247,13 +261,20 @@ def import_legacy(jsonl: Path, root: Path, force: bool = False) -> Report:
     mapping = load_map(jsonl.resolve().parent)
     seen: dict[str, Problem] = {}
     converted: list[tuple[Problem, Path]] = []
+    ids = set()
     for n, line in enumerate(jsonl.read_text(encoding="utf-8").splitlines(), 1):
         if not line.strip():
             continue
+        report.considered += 1
         try:
             record = json.loads(line)
             problem, relpath = legacy_to_problem(record, rel, mapping)
-        except (ValueError, KeyError, TypeError) as exc:
+            if not isinstance(problem.id, str) or not bankmod.ID_RE.fullmatch(problem.id):
+                raise ValueError(f"invalid problem id {problem.id!r}")
+            if problem.id in ids:
+                raise ValueError(f"repeated problem id {problem.id!r}")
+            ids.add(problem.id)
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
             report.rejected.append(f"{jsonl.name} line {n}: {exc}")
             continue
         key = content_key(problem)
@@ -262,7 +283,8 @@ def import_legacy(jsonl: Path, root: Path, force: bool = False) -> Report:
             seen[key].other_sources.append(problem.source)
             report.duplicates.append((problem.id, seen[key].id))
             continue
-        seen.setdefault(key, problem)
+        if problem.status == "ok":
+            seen.setdefault(key, problem)
         converted.append((problem, relpath))
     for problem, relpath in converted:
         report.problems.append(problem)
@@ -277,42 +299,70 @@ def import_markdown(source: Path, root: Path, force: bool = False) -> Report:
     state = _load_state(root)
     existing = _existing_paths(root)
     topics = bankmod.Topics.load(root)
-    by_content = {}
+    by_content: dict[str, set[str]] = {}
+    content_by_id = {}
+    assigned = {entry["id_source"]: pid for pid, entry in state.items() if "id_source" in entry}
     for pid, path in existing.items():
         try:
-            by_content[content_key(bankmod.read(path))] = pid
+            key = content_key(bankmod.read(path))
+            content_by_id[pid] = key
+            by_content.setdefault(key, set()).add(pid)
         except (bankmod.ProblemError, OSError):
             pass
     files = [source] if source.is_file() else bankmod.problem_files(source)
+    ids = set()
     for path in files:
+        report.considered += 1
         try:
             problem = bankmod.read(path)
         except (bankmod.ProblemError, OSError, UnicodeDecodeError) as exc:
             report.rejected.append(str(exc))
             continue
+        id_source = None
         if not problem.id:
-            problem.id = bankmod.new_id(set(existing) | set(state))
+            id_source = str(path.resolve())
+            problem.id = assigned.get(id_source) or bankmod.new_id(set(existing) | set(state))
         problem.path = str(path)
         errors = [i for i in bankmod.validate(problem, topics) if i.level == "error"]
         if errors:
-            report.rejected += [str(issue) for issue in errors]
+            report.rejected.append("\n".join(str(issue) for issue in errors))
             continue
+        if problem.id in ids:
+            report.rejected.append(f"{path}: repeated problem id {problem.id!r}")
+            continue
+        ids.add(problem.id)
         key = content_key(problem)
-        if key in by_content and by_content[key] != problem.id:
-            report.duplicates.append((problem.id, by_content[key]))
-            kept_path = existing[by_content[key]]
+        if problem.id not in existing and by_content.get(key):
+            kept_id = min(by_content[key])
+            kept_path = existing[kept_id]
             kept = bankmod.read(kept_path)
             if problem.source and problem.source != kept.source \
                     and problem.source not in kept.other_sources:
+                entry = state.get(kept_id)
+                if entry and entry["written"] != _hash(kept_path.read_text(encoding="utf-8")):
+                    report.kept_local.append(kept_id)
+                    continue
                 kept.other_sources.append(problem.source)
-                kept_path.write_text(bankmod.serialize(kept), encoding="utf-8")
+                merged = bankmod.serialize(kept)
+                kept_path.write_text(merged, encoding="utf-8")
+                if entry:
+                    sources = yaml.safe_load(entry.get("merged_sources_yaml", "[]"))
+                    sources.append(problem.source)
+                    entry["merged_sources_yaml"] = yaml.safe_dump(sources, allow_unicode=True)
+                    entry["written"] = _hash(merged)
+            report.duplicates.append((problem.id, kept_id))
             continue
-        by_content[key] = problem.id
         problem.path = None
         rel = path.relative_to(source) if source.is_dir() else Path(path.name)
         report.problems.append(problem)
-        _place(root, problem, Path("imported") / rel, state, existing, report, force)
-        existing.setdefault(problem.id, root / "imported" / rel)
+        if _place(root, problem, Path("imported") / rel, state, existing, report, force):
+            if problem.id in content_by_id:
+                by_content[content_by_id[problem.id]].discard(problem.id)
+            content_by_id[problem.id] = key
+            by_content.setdefault(key, set()).add(problem.id)
+            if id_source:
+                state[problem.id]["id_source"] = id_source
+                assigned[id_source] = problem.id
     _save_state(root, state)
     return report
 
@@ -327,9 +377,9 @@ def write_report(report: Report, root: Path) -> Path:
         "# Import report", "",
         f"Generated {date.today().isoformat()} by `mtrain import {report.source}`.", "",
         "## This run", "",
-        f"- Records considered: {len(report.problems) + len(report.duplicates)}",
+        f"- Records considered: {report.considered}",
         f"- Created: {len(report.created)}",
-        f"- Updated (source changed, file untouched since last import): {len(report.updated)}",
+        f"- Updated: {len(report.updated)}",
         f"- Unchanged: {len(report.unchanged)}",
         f"- Kept as edited locally (not overwritten): {len(report.kept_local)}",
         f"- Merged as duplicates of another problem: {len(report.duplicates)}",
@@ -337,7 +387,7 @@ def write_report(report: Report, root: Path) -> Path:
         "## The bank now", "",
         f"- Problems: {len(problems)}",
         f"- Ready for practice (`status: ok`): {len(ready)}",
-        f"- Left for manual inspection (`status: needs-review`): {len(review)}",
+        f"- Left for manual inspection (needs-review or draft): {len(review)}",
         f"- Classified by topic: {sum(1 for p in problems if p.topics)}"
         f" · unclassified: {sum(1 for p in problems if not p.topics)}",
         f"- With an answer key or stored answer: {sum(1 for p in problems if p.has_answer)}",
@@ -377,8 +427,8 @@ def write_report(report: Report, root: Path) -> Path:
         lines += ["", "## Rejected", ""] + [f"- {message}" for message in report.rejected]
     if review:
         lines += ["", "## Left for manual inspection", "",
-                  "Excluded from practice unless `--all` is given. The original PDF is the "
-                  "authority; `mtrain show ID` then `o` in a session opens it.", ""]
+                  "Use `mtrain show ID` to inspect a problem or `mtrain edit ID` to correct it. "
+                  "During a session, press `o` to open the source file if one is available.", ""]
         lines += [f"- `{p.id}` — {p.source_label()}" for p in sorted(review, key=lambda p: p.id)]
     issues = bankmod.validate_bank(bank)
     if issues:

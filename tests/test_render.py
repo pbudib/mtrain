@@ -116,13 +116,15 @@ def png_size(b64):
 def test_helper_fills_whole_cells(helper_path):
     helper = MathHelper(helper_path)
     base = {"cw": 9, "ch": 19, "em": 18.0, "color": "#112233", "max_cols": 60, "baseline": 0.78}
-    inline, display, wide, empty = helper.render([
+    inline, repeat, display, wide, empty = helper.render([
+        {**base, "tex": "x^2", "display": False},
         {**base, "tex": "x^2", "display": False},
         {**base, "tex": r"\int_0^1 \frac{a}{b}\,dx", "display": True},
         {**base, "tex": "+".join(["x_{%d}" % i for i in range(80)]), "display": True},
         {**base, "tex": "", "display": False},
     ])
     assert inline["ok"] and inline["rows"] == 1
+    assert repeat is inline
     assert png_size(inline["png"]) == (inline["cols"] * 9, 19)
     assert display["ok"] and display["rows"] >= 2
     assert png_size(display["png"]) == (display["cols"] * 9, display["rows"] * 19)
@@ -153,3 +155,10 @@ def test_inline_text_setting(helper_path):
     text = out.getvalue()
     assert "x²" in text and text.count("1337;File") == 1
     r.close()
+
+
+@pytest.mark.parametrize("data", [b"a", b"ab", b"abc"])
+def test_iterm_reports_decoded_image_size(data):
+    r, _ = renderer("text")
+    seq = r._image_sequence(base64.b64encode(data).decode(), 1, 1)
+    assert f";size={len(data)};" in seq

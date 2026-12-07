@@ -44,6 +44,7 @@ def test_statistics_can_be_restricted(history):
     flt = Filter(topics=["algebra"], include_unreviewed=True)
     text = "\n".join(statsmod.stats_lines(history.store, history.bank, flt))
     assert "3 on 2 distinct problems" in text and "topic algebra" in text
+    assert "1 problem(s) in this selection currently deserve another attempt" in text
     empty = "\n".join(statsmod.stats_lines(history.store, history.bank,
                                            Filter(topics=["topology"], include_unreviewed=True)))
     assert "No recorded attempts yet" in empty
@@ -139,6 +140,42 @@ def test_export_backup_bookmark_note(capsys, tmp_path):
     assert (tmp_path / "a.csv").read_text().startswith("attempt_id,")
     assert cli.main(["backup", str(tmp_path / "b.sqlite")]) == 0
     assert (tmp_path / "b.sqlite").stat().st_size > 0
+
+
+def test_record_commands_protect_the_active_database(capsys, isolated):
+    assert cli.main(["bookmark", "syn-uniform"]) == 0
+    database = isolated / "records.sqlite"
+    alias = isolated / "alias.sqlite"
+    alias.hardlink_to(database)
+    for args in (["export", "-o", str(database)], ["backup", str(alias)]):
+        assert cli.main(args) == 1
+        assert "active records database" in capsys.readouterr().err
+    assert cli.main(["bookmarks"]) == 0
+    assert "syn-uniform" in capsys.readouterr().out
+
+
+def test_show_finds_figures_beside_the_problem(capsys, bank_dir):
+    folder = bank_dir / "misc"
+    (folder / "diagram.png").touch()
+    (folder / "figure.md").write_text("---\nid: figure\n---\n## Problem\n![Plot](diagram.png)\n")
+    assert cli.main(["validate", str(folder / "figure.md")]) == 0
+    assert cli.main(["show", "figure"]) == 0
+    assert str(folder / "diagram.png") in capsys.readouterr().out
+
+
+def test_validate_missing_path_and_ready_count(capsys, bank_dir):
+    assert cli.main(["validate", str(bank_dir / "typo")]) == 1
+    assert "does not exist" in capsys.readouterr().err
+    assert cli.main(["topics", "--all"]) == 0
+    assert "7 ready of 8 problems" in capsys.readouterr().out
+
+
+def test_config_init_quotes_bank_path(isolated, monkeypatch):
+    from mtrain import config
+    path = isolated / 'Algebra "I"'
+    monkeypatch.delenv("MTRAIN_BANK")
+    assert cli.main(["config", "--init", "--bank", str(path)]) == 0
+    assert config.load().bank == path.resolve()
 
 
 def test_add_writes_a_valid_problem_with_a_new_id(monkeypatch, capsys, bank_dir, tmp_path):

@@ -136,6 +136,7 @@ def print_header(app, p: Problem, extra: str = "") -> None:
 def print_statement(app, p: Problem) -> None:
     r = app.renderer
     r.bank_root = app.bank.root
+    r.problem_dir = Path(p.path).parent if p.path else None
     r.refresh_theme()
     if p.title:
         r.write(r.style(p.title, "bold"))
@@ -266,6 +267,7 @@ class AttemptState:
     solution_revealed: bool = False  # before the assessment
     solution_viewed: bool = False
     visits: int = 0
+    ended_at: str | None = None
 
     @property
     def assessed(self) -> bool:
@@ -324,12 +326,22 @@ class Session:
     @classmethod
     def resume(cls, app, row) -> "Session":
         queue = json.loads(row["queue"] or "[]")
+        missing = [pid for pid in dict.fromkeys(queue) if pid not in app.bank.by_id]
+        if missing:
+            raise ValueError(f"Session #{row['id']} needs problems missing from {app.bank.root}: "
+                             f"{', '.join(missing)}. Restore them or select the original bank.")
         session = cls(app, row["mode"], queue, record=True, count_limit=row["count_limit"],
                       time_limit=row["time_limit"], label=row["label"] or "",
                       settings=json.loads(row["settings"] or "{}"), session_id=row["id"])
         session.active = Stopwatch(app.clock, row["active_seconds"])
+        attempts = app.store.attempts(session_id=row["id"])
+        # Older recordings first saved the submission phase by writing verdicts.
+        session.submitted = session.exam and (session.settings.get("submitted", False)
+                                              or any(a["outcome"] is not None for a in attempts))
+        session.limit_waived = session.settings.get("limit_waived", False)
+        shown = set(session.settings.get("shown", range(len(queue))))
         session.pos = min(row["position"], max(0, len(queue) - 1)) if queue else 0
-        for a in app.store.attempts(session_id=row["id"]):
+        for a in attempts:
             problem = app.bank.by_id.get(a["problem_id"])
             if problem is None:
                 continue
@@ -340,7 +352,8 @@ class Session:
                               hints_used=a["hints_used"],
                               answer_revealed=bool(a["answer_revealed"]),
                               solution_revealed=bool(a["solution_revealed"]),
-                              solution_viewed=bool(a["solution_viewed"]), visits=1)
+                              solution_viewed=bool(a["solution_viewed"]), visits=int(a["seq"] in shown),
+                              ended_at=a["ended_at"])
             session.states[a["seq"]] = st
         # Continue with the first problem that has no verdict yet.
         if not session.exam:
@@ -359,8 +372,9 @@ class Session:
                           hints_used=st.hints_used, answer_revealed=int(st.answer_revealed),
                           solution_revealed=int(st.solution_revealed),
                           solution_viewed=int(st.solution_viewed))
-            if final:
-                fields["ended_at"] = now()
+            if final and (not self.exam or self.submitted) and st.ended_at is None:
+                st.ended_at = now()
+                fields["ended_at"] = st.ended_at
             self.store.update_attempt(st.attempt_id, **fields)
         self.store.update_session(self.session_id, active_seconds=self.active.elapsed,
                                   last_active_at=now(), position=self.pos, queue=self.queue)
@@ -424,7 +438,7 @@ class Session:
 
     # -- the queue ----
     def done_count(self) -> int:
-        return sum(1 for st in self.states.values() if st.assessed)
+        return sum(1 for st in self.states.values() if st.assessed and st.outcome != "abandoned")
 
     def target(self) -> int | None:
         if self.exam:
@@ -469,10 +483,11 @@ class Session:
     # -- running ----
     def run(self) -> int:
         self.begin()
-        self.active.start()
+        if not self.submitted:
+            self.active.start()
         self._last_checkpoint = self.clock()
         try:
-            while self.more_to_come():
+            while not self.submitted and self.more_to_come():
                 st = self.state_at(self.pos)
                 action = self.present(st)
                 if action == "quit":
@@ -487,9 +502,9 @@ class Session:
                         self.say("That was the last question. q submits; v goes back.")
                         self.pos = len(self.queue) - 1
                 self.persist()
-        except Interrupted:
+            self.finish()
+        except (Interrupted, KeyboardInterrupt):
             return self.interrupted()
-        self.finish()
         return 0
 
     def interrupted(self) -> int:
@@ -645,6 +660,9 @@ class Session:
                 self.pause(st)
             elif key == "x" and self.time_limit is not None:
                 self.limit_waived = True
+                if self.record:
+                    self.settings["limit_waived"] = True
+                    self.store.update_session(self.session_id, settings=json.dumps(self.settings))
                 self.say("Time limit lifted.")
             elif key == "k" and not hidden:
                 if not st.assessed:
@@ -773,6 +791,8 @@ class Session:
                 self.say("This cannot be checked reliably by machine (equivalent answers can "
                          "be written in many ways).")
                 self.say(r.style("Stored answer", "bold"))
+                st.answer_revealed = True
+                self.persist(st)
                 r.markdown(p.accepted_answers[0], indent=2)
                 self.self_assess(st)
                 return
@@ -852,11 +872,17 @@ class Session:
         """Close an examination: reveal the verdicts, then walk through what
         could not be checked by machine."""
         r = self.r
-        self.submitted = True
+        if not self.submitted:
+            self.submitted = True
+            if self.record:
+                self.settings["submitted"] = True
+                self.settings["shown"] = [st.seq for st in self.states.values() if st.visits]
+                self.store.update_session(self.session_id, settings=json.dumps(self.settings))
+        r.bank_root = self.app.bank.root
         for index in range(len(self.queue)):
             st = self.state_at(index)
             p = st.problem
-            if p.auto_checkable:
+            if p.auto_checkable and not st.assessed:
                 if not st.response:
                     st.outcome, st.assessed_by = "skipped", None
                 elif p.type == "short-answer":
@@ -878,6 +904,7 @@ class Session:
             for st in pending:
                 if stop:
                     break
+                self.r.problem_dir = Path(st.problem.path).parent if st.problem.path else None
                 self.say(r.style(f"Question {st.seq + 1}", "bold") + r.style(
                     f"  {st.problem.type} · {availability(st.problem)}", "dim"))
                 while True:
@@ -954,8 +981,11 @@ class Session:
                             if counts[o])
             self.say(text)
             auto = sum(1 for row in judged if row["assessed_by"] == "auto")
+            own = sum(1 for row in judged if row["assessed_by"] == "self")
+            ungraded = len(judged) - auto - own
             self.say(f"  Assessed   {auto} checked against a stored key · "
-                     f"{len(judged) - auto} by your own judgement")
+                     f"{own} by your own judgement"
+                     + (f" · {ungraded} left ungraded" if ungraded else ""))
         if self.exam:
             checked = [row for row in rows if row["assessed_by"] == "auto"]
             if checked:

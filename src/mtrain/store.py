@@ -226,6 +226,8 @@ class Store:
         row = self.attempt(attempt_id)
         if row is None:
             raise KeyError(f"no attempt {attempt_id}")
+        if row["outcome"] is None:
+            raise ValueError(f"Attempt {attempt_id} is still in progress and has no verdict to revise.")
         self.db.execute(
             "INSERT INTO revisions (attempt_id, changed_at, old_outcome, old_assessed_by,"
             " new_outcome, reason) VALUES (?, ?, ?, ?, ?, ?)",
@@ -288,6 +290,10 @@ class Store:
         return {row[0] for row in rows}
 
     # -- export and backup ----
+    def check_destination(self, dest: Path) -> None:
+        if self.path and dest.exists() and dest.samefile(self.path):
+            raise ValueError(f"{dest} is the active records database. Choose a different destination.")
+
     def export(self) -> dict:
         def rows(table):
             return [dict(row) for row in self.db.execute(f"SELECT * FROM {table} ORDER BY 1")]
@@ -319,6 +325,7 @@ class Store:
         return out.getvalue()
 
     def backup(self, dest: Path) -> None:
+        self.check_destination(dest)
         dest.parent.mkdir(parents=True, exist_ok=True)
         target = sqlite3.connect(str(dest))
         try:

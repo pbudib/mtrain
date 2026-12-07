@@ -163,6 +163,19 @@ def test_cache_follows_edits(bank_dir, tmp_path):
     assert len(second.problems) == len(first.problems)
 
 
+def test_extra_yaml_date_does_not_break_cached_bank(bank_dir, tmp_path):
+    (bank_dir / "dated.md").write_text("---\nid: dated\ncreated: 2025-01-01\n---\nExample\n")
+    bank = bankmod.load(bank_dir, tmp_path / "index.json")
+    assert bank.get("dated").extra["created"].isoformat() == "2025-01-01"
+
+
+def test_invalid_topic_list_is_reported_with_its_file(bank_dir):
+    (bank_dir / "bad.md").write_text("---\nid: bad\ntopics: 42\n---\nExample\n")
+    bank = load(bank_dir)
+    assert len(bank.problems) == 8
+    assert "bad.md: topics" in bank.errors[0]
+
+
 def test_exams_keep_original_order(bank_dir):
     exams = load(bank_dir).exams()
     assert [p.id for p in exams["test-university-exame-sintetico-2021"]] == \

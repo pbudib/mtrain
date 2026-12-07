@@ -247,14 +247,18 @@ def parse(text: str, path: str | Path | None = None) -> Problem:
 
     p = Problem(path=str(path) if path else None)
     p.id = str(meta.get("id") or "").strip()
-    p.title = meta.get("title") or None
+    p.title = str(meta["title"]) if meta.get("title") is not None else None
     topics = meta.get("topics") or []
+    if not isinstance(topics, (list, str)):
+        raise ProblemError(f"{where}: topics must be a list of topic ids")
     p.topics = [str(t).strip() for t in ([topics] if isinstance(topics, str) else topics)]
     p.type = str(meta.get("type") or "written").strip()
     p.difficulty = meta.get("difficulty")
     p.language = meta.get("language") or None
     p.status = str(meta.get("status") or "ok").strip()
     flags = meta.get("flags") or []
+    if not isinstance(flags, (list, str)):
+        raise ProblemError(f"{where}: flags must be a list of markers")
     p.flags = [str(f) for f in ([flags] if isinstance(flags, str) else flags)]
     p.source = meta.get("source") if isinstance(meta.get("source"), dict) else {}
     others = meta.get("other_sources") or []
@@ -440,7 +444,7 @@ def load(root: Path, cache_file: Path | None = None) -> Bank:
     """Read every problem under root. A cache keyed by modification time and
     size keeps start-up fast; it is rebuilt from the files whenever they change
     and can be deleted at any time."""
-    root = Path(root)
+    root = Path(root).resolve()
     cached: dict = {}
     if cache_file and cache_file.is_file():
         try:
@@ -451,7 +455,11 @@ def load(root: Path, cache_file: Path | None = None) -> Bank:
             cached = {}
     problems, errors, fresh, dirty = [], [], {}, False
     for path in problem_files(root) if root.is_dir() else []:
-        stat = path.stat()
+        try:
+            stat = path.stat()
+        except OSError as exc:
+            errors.append(f"{path}: {exc}")
+            continue
         key = str(path.relative_to(root))
         stamp = [stat.st_mtime_ns, stat.st_size]
         entry = cached.get(key)
@@ -477,12 +485,13 @@ def load(root: Path, cache_file: Path | None = None) -> Bank:
             tmp.write_text(json.dumps({"version": _CACHE_VERSION, "root": str(root),
                                        "files": fresh}), encoding="utf-8")
             tmp.replace(cache_file)
-        except OSError:
+        except (OSError, TypeError):
+            # Extra YAML metadata may contain dates that JSON cannot represent.
             pass
     return Bank(root=root, problems=problems, topics=Topics.load(root), errors=errors)
 
 
-_CACHE_VERSION = 1
+_CACHE_VERSION = 2
 
 
 # -- filtering ------------------------------------------------------------

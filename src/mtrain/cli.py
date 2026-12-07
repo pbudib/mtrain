@@ -112,7 +112,8 @@ def pool_for(app: App, flt: Filter, unseen: bool = False) -> list:
         message = f"No problems match ({flt.describe()}{', unseen' if unseen else ''})."
         if not flt.include_unreviewed:
             wider = Filter(**{**flt.__dict__, "include_unreviewed": True})
-            hidden = len(bankmod.select(app.bank, wider))
+            hidden = sum(1 for p in bankmod.select(app.bank, wider)
+                         if p.status != "ok" and (not unseen or p.id not in seen))
             if hidden:
                 message += (f" {hidden} matching problem(s) still need review; "
                             "add --all to include them.")
@@ -316,8 +317,8 @@ def cmd_topics(app: App, args) -> int:
     r = app.renderer
     flt = build_filter(app, args)
     everything = Filter(**{**flt.__dict__, "include_unreviewed": True})
-    ready = bankmod.select(app.bank, flt)
     total = bankmod.select(app.bank, everything)
+    ready = [p for p in total if p.status == "ok"]
     topics = app.bank.topics
 
     def count(pool, topic):
@@ -496,10 +497,13 @@ def cmd_notes(app: App, args) -> int:
 
 
 def cmd_export(app: App, args) -> int:
+    dest = Path(args.out).expanduser() if args.out else None
+    if dest is not None:
+        app.store.check_destination(dest)
     text = app.store.export_csv() if args.format == "csv" else \
         json.dumps(app.store.export(), indent=2, ensure_ascii=False) + "\n"
-    if args.out:
-        Path(args.out).expanduser().write_text(text, encoding="utf-8")
+    if dest is not None:
+        dest.write_text(text, encoding="utf-8")
         print(f"Wrote {args.out}")
     else:
         sys.stdout.write(text)
@@ -585,7 +589,7 @@ def cmd_add(app: App, args) -> int:
             problem = bankmod.parse(content, draft)
             if not problem.id:
                 problem.id = new
-                content = content.replace("---\n", f"---\nid: {new}\n", 1)
+                content = bankmod.serialize(problem)
             issues = bankmod.validate(problem, app.bank.topics, root)
             if problem.id in ids:
                 issues.append(bankmod.Issue("error", str(draft), "id",
@@ -606,7 +610,11 @@ def cmd_add(app: App, args) -> int:
             return 1
     target = root / "added" / f"{problem.id}.md"
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(content, encoding="utf-8")
+    try:
+        with target.open("x", encoding="utf-8") as handle:
+            handle.write(content)
+    except FileExistsError:
+        raise UserError(f"{target} already exists. Draft kept at {draft}.") from None
     draft.unlink()
     print(f"Added {problem.id} → {target}")
     return 0
@@ -637,6 +645,8 @@ def cmd_edit(app: App, args) -> int:
 def cmd_validate(app: App, args) -> int:
     if args.path:
         target = Path(args.path).expanduser()
+        if not target.exists():
+            raise UserError(f"{target} does not exist.")
         if target.is_file():
             try:
                 problems = [bankmod.read(target)]
@@ -648,6 +658,8 @@ def cmd_validate(app: App, args) -> int:
             other = bankmod.load(target)
             issues, checked = bankmod.validate_bank(other), len(other.problems) + len(other.errors)
     else:
+        if not app.cfg.bank.is_dir():
+            raise UserError(f"Problem bank directory {app.cfg.bank} does not exist.")
         issues = bankmod.validate_bank(app.bank)
         checked = len(app.bank.problems) + len(app.bank.errors)
     shown = [i for i in issues if i.level == "error" or not args.errors_only]
@@ -698,7 +710,7 @@ def cmd_config(app: App, args) -> int:
         text = EXAMPLE_CONFIG.read_text(encoding="utf-8")
         if args.bank:
             bank_path = str(Path(args.bank).expanduser().resolve())
-            text = text.replace('# bank = ""', f'bank = "{bank_path}"')
+            text = text.replace('# bank = ""', f'bank = {json.dumps(bank_path, ensure_ascii=False)}')
         path.write_text(text, encoding="utf-8")
         print(f"Wrote {path}")
         return 0
@@ -811,7 +823,7 @@ def menu(app: App, parser: argparse.ArgumentParser) -> int:
             elif key == "8":
                 dispatch(app, parser.parse_args(["add"]))
                 app.reload_bank()
-        except UserError as exc:
+        except (UserError, ValueError) as exc:
             r.write(str(exc))
         except SystemExit:
             pass

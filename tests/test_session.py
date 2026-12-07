@@ -125,6 +125,7 @@ def test_short_answer_undecidable_goes_to_self_assessment(make_app):
     run(app, "practice", ["syn-short", "syn-short"], record=True, count_limit=2)
     rows = app.store.attempts()
     assert (rows[0]["outcome"], rows[0]["assessed_by"]) == ("correct", "self")
+    assert rows[0]["answer_revealed"] and not independent(rows[0])
     assert (rows[1]["outcome"], rows[1]["assessed_by"]) == ("incorrect", "auto")
     assert "cannot be checked reliably" in output(app)
 
@@ -215,6 +216,26 @@ def test_time_limit_can_be_waived(make_app, clock):
     app = make_app([clock.advance(150), "x", "a", "c", "n", "a", "c", "n", "q"])
     run(app, "practice", ["syn-uniform", "syn-parts"], record=True, time_limit=100)
     assert len(app.store.attempts()) == 2 and "Time limit lifted" in output(app)
+
+
+def test_waived_limit_stays_waived_after_resume(make_app, clock):
+    app = make_app()
+    app.keys = Interrupting([clock.advance(150), "x"])
+    session, code = run(app, "practice", ["syn-uniform", "syn-parts"], record=True,
+                        count_limit=2, time_limit=100)
+    assert code == 130
+    again = make_app(["k", "k"])
+    assert Session.resume(again, again.store.session(session.session_id)).run() == 0
+    assert len(again.store.attempts()) == 2
+
+
+def test_finishing_preserves_when_each_attempt_ended(make_app, clock, monkeypatch):
+    monkeypatch.setattr("mtrain.session.now", lambda: str(clock()))
+    app = make_app(["k", clock.advance(15), "q", "y"])
+    session, _ = run(app, "practice", ["syn-uniform", "syn-parts"], record=True, count_limit=2)
+    first, last = app.store.attempts()
+    assert float(last["ended_at"]) - float(first["ended_at"]) == 15
+    assert app.store.session(session.session_id)["status"] == "ended-early"
 
 
 def test_ending_early_marks_the_open_problem_abandoned(make_app):
@@ -357,3 +378,25 @@ def test_exam_blank_answers_are_skipped_not_wrong(make_app):
     rows = attempts(app)
     assert rows["syn-ciclico"]["outcome"] == "skipped"
     assert rows["syn-sem-gabarito"]["outcome"] == "skipped"
+
+
+def test_interrupted_exam_grading_resumes_after_submission(make_app, clock):
+    app = make_app()
+    app.keys = Interrupting([clock.advance(30), "a", "B", "n", "q", "c"])
+    session, code = run(app, "exam", ["syn-ciclico", "syn-uniform", "syn-parts"], record=True)
+    assert code == 130
+    again = make_app([clock.advance(50), "p"])
+    resumed = Session.resume(again, again.store.session(session.session_id))
+    assert resumed.run() == 0
+    rows = again.store.attempts()
+    assert [a["outcome"] for a in rows] == ["correct", "correct", "partial"]
+    assert "2 shown" in output(again)
+    assert again.store.session(session.session_id)["active_seconds"] == 30
+
+
+def test_resuming_with_the_wrong_bank_keeps_the_session(make_app):
+    app = make_app()
+    sid = app.store.create_session("exam", ["other-bank-question"])
+    with pytest.raises(ValueError, match="select the original bank"):
+        Session.resume(app, app.store.session(sid))
+    assert app.store.session(sid)["status"] == "active"

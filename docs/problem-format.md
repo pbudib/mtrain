@@ -1,8 +1,9 @@
 # The problem format
 
 A problem is one UTF-8 Markdown file with YAML front matter. The bank is a
-directory of such files, in any layout; mtrain finds them by content, not by
-path. `mtrain validate` checks them and `mtrain add` writes a template.
+directory of `*.md` files. mtrain scans subdirectories and skips READMEs and
+paths beginning with a dot or underscore inside the bank. Run `mtrain add`
+to open a template in your editor and `mtrain validate` to check the bank.
 
 ```markdown
 ---
@@ -35,9 +36,9 @@ Assume $a = 0$ and fix $\varepsilon > 0$ …
 
 ## Front matter
 
-| Field | |
+| Field | Meaning |
 |---|---|
-| `id` | Required and unique. Lower-case letters, digits, `.`, `_`, `-`. Records refer to problems by id, so never reuse or change one that has been attempted. |
+| `id` | Required and unique. Start with a lower-case letter or digit. The rest may also contain `.`, `_` and `-`. Keep this ID when moving or editing the file so its history stays attached. |
 | `title` | Optional. |
 | `topics` | A list of dotted topic ids, most specific first, e.g. `analysis.real`. Empty means unclassified. |
 | `type` | `proof`, `computation`, `written`, `short-answer`, `multiple-choice`, `multiple-select`, `counterexample`. |
@@ -86,7 +87,7 @@ Leave `answer` out when the source gives no key. Do not fill it from memory.
 
 Second-level headings, all optional except the statement:
 
-| Heading | |
+| Heading | Contents |
 |---|---|
 | `## Problem` | The statement. (`## Statement` is accepted.) |
 | `## Choices` | One item per choice: `- (A) text`. Labels are one to three letters or digits, as the source prints them. Continuation lines belong to the item above. |
@@ -115,10 +116,10 @@ way to look at the result.
 ![Five discs in the complex plane](figures/gershgorin.png)
 ```
 
-on a line of its own. The path is relative to the bank root (or to the problem
-file). PNG files are shown inline in graphical mode; in text mode, and for
-other formats, the caption and the path are printed. The validator reports a
-missing file.
+Put the image on a line of its own. mtrain looks for the path under the bank
+root first, then beside the problem file. Graphical mode displays PNGs inline.
+Text mode and other image formats show the caption and path. Run
+`mtrain validate` after moving a problem or a figure to check the reference.
 
 ## Topics
 

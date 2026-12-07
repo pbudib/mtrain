@@ -7,23 +7,34 @@ needed help.
 
 ## Install and try it
 
-Install Python 3.11+ and [uv](https://docs.astral.sh/uv/), then run these commands
-from the checkout.
+With Python 3.11+, Make and [uv](https://docs.astral.sh/uv/) installed, run
+these commands from the checkout.
 
 ```sh
 make app
 MTRAIN_BANK=sample/bank mtrain
 ```
 
-This opens the menu with the sample bank: 100 problems, 25 each in calculus,
-linear algebra, analysis and abstract algebra, from routine exercises to
-classic theorems, and a short sample exam. The install is editable, so keep the
-checkout. If your shell can't find `mtrain`, check that `~/.local/bin` is on
-your `PATH`.
+This opens the menu with 100 sample problems, 25 each in calculus, linear
+algebra, analysis and abstract algebra. The sample exam draws eight questions
+from across those subjects. To try individual commands against the same bank,
+set its path for your shell session.
 
-Formulas display as Unicode text. For typeset formulas in iTerm2, install Go
-and run `make helper`, or use `make install` to build the helper and install the
-app together. Run `mtrain doctor` to preview formulas and check the render mode.
+```sh
+export MTRAIN_BANK="$PWD/sample/bank"
+mtrain show calc-integral-arctan
+mtrain practice -t calculus -n 3 --record
+mtrain exam sample --no-record
+```
+
+Run `unset MTRAIN_BANK` when you finish with the sample. The install is
+editable, so keep the checkout. If your shell can't find `mtrain`, add the
+directory printed by `uv tool dir --bin` to your `PATH`.
+
+Formulas display as Unicode text. For typeset formulas in iTerm2, kitty,
+Ghostty or WezTerm, build the optional helper with `make helper` (Go 1.26.5+
+toolchain). Use `make install` to build the helper and install the app together.
+Run `mtrain doctor` in your terminal to preview formulas and check the render mode.
 Adjust `render.scale` or `render.baseline` if the size or alignment is off.
 
 ## Use your own problem bank
@@ -43,8 +54,8 @@ move or rename the file so its history stays attached.
 
 ```sh
 mtrain add -t analysis.real --type proof
-mtrain edit <id>
-mtrain import path/to/problems
+mtrain list -t analysis.real           # Find the ID to use with mtrain edit
+mtrain import path/to/problems        # Import into the active bank
 mtrain validate
 ```
 
@@ -58,11 +69,13 @@ Run `mtrain` for the menu. Each session type also has a command.
 ```sh
 mtrain random                          # One problem at a time, unrecorded
 mtrain practice -t analysis -n 5 --record
-mtrain exam <name> --duration 4h       # Use mtrain exams to list names
+mtrain exams                           # List exam keys for mtrain exam KEY
 mtrain resume                          # Continue an interrupted recorded session
 ```
 
-Practice is unrecorded by default. Use `mtrain topics` and `mtrain sources`
+Practice is unrecorded by default. Unrecorded sessions still remember which
+problems you've seen for `--unseen`. Review and exams keep attempt records
+unless you pass `--no-record`. Use `mtrain topics` and `mtrain sources`
 to find filters. A topic includes its subtopics. To browse individual problems,
 use `mtrain list`, `mtrain search "uniform convergence"` or `mtrain show <id>`.
 
@@ -102,9 +115,10 @@ your Markdown bank separately.
 
 ## Development
 
-`make test` runs the suite against the synthetic fixtures in `tests/bank`, and
-checks that every problem in `sample/bank` validates and that its answer keys
-accept their own answers.
+`make test` uses temporary copies of the synthetic bank and a fresh records
+database. It also validates all 100 sample problems and checks their answer
+keys. The graphical rendering tests build the Go helper and skip if the
+toolchain or its dependencies are unavailable.
 
 ## License
 

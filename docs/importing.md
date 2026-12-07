@@ -1,7 +1,7 @@
 # Importing and transcription
 
-There are two ways into a bank: Markdown files in mtrain's own format, and an
-acquisition-stage JSONL built from collected source material such as PDFs.
+`mtrain import` reads Markdown problem files or an acquisition-stage JSONL
+file. Run `mtrain config` first to see which bank will receive the problems.
 
 ## Markdown files
 
@@ -9,28 +9,38 @@ acquisition-stage JSONL built from collected source material such as PDFs.
 mtrain import path/to/file-or-directory
 ```
 
-Each file is validated; files with errors are rejected and listed, the rest are
-copied into `<bank>/imported/`. A file without an `id` is given one.
+For a directory, the importer looks for `*.md` recursively. It skips READMEs
+and names beginning with a dot or underscore. It validates each problem and
+writes new ones under `<bank>/imported/`, preserving subdirectories. Copy
+referenced figures separately and run `mtrain validate` to check their paths.
 
-Imports are idempotent. The bank keeps a small state file,
-`.import-state.json`, recording what the importer last wrote for each problem:
+The bank's `.import-state.json` tracks what the importer last wrote. Keep it
+with the bank when making a backup.
 
-- a problem that has not changed is left alone;
-- a problem whose source changed is rewritten, **unless its file in the bank
-  was edited by hand since the last import**. Then the file is kept and the
-  report says so. `--force` overwrites it;
-- a problem whose statement and choices are identical to one already in the
-  bank (ignoring case and spacing only) is not added twice: its source is
-  appended to the existing problem's `other_sources`. Problems that merely look
-  similar are kept apart.
+- **Identity.** An explicit `id` lets you move either file and keep importing
+  updates. For a new file without an ID, mtrain assigns one and remembers the
+  source path. Copy the assigned ID into the source front matter before moving
+  that file, or before updating an ID-less source imported by an older version.
+- **Local edits.** Reimporting a changed source updates its bank copy if the
+  copy still matches the last import. If you edited the copy, the report lists
+  it under “Kept as edited locally.” Use `--force` to replace those edits
+  with the source version.
+- **Duplicates.** When a new ID has the same statement and choices as an
+  existing problem, the importer can append its source to `other_sources`.
+  Comparison ignores differences in whitespace and preserves capitalization,
+  which matters for mathematical symbols.
+- **Filename collisions.** If a new problem would occupy another problem's
+  file, the import reports the conflict. Give the incoming Markdown file a
+  different name or place it in a subdirectory of the directory you import.
 
 Every run rewrites `<bank>/_import-report.md` with what happened and what the
 bank now holds.
 
 ## Collected source material
 
-Material collected as PDFs is kept in a directory of its own, outside this
-repository (`questions/` is ignored), laid out like this:
+The following layout belongs to the separate `questions/` collection. Its
+scripts and PDFs are maintained alongside that collection. A Markdown bank
+only needs the preceding section.
 
 ```
 questions/
@@ -46,14 +56,15 @@ questions/
   bank/             the mtrain problem bank made from it
 ```
 
-`sources/`, `raw/` and `manifest.json` are the collected material and are kept
-as acquired. Everything else is derived and can be regenerated:
+Keep the PDFs, manifest, transcriptions, hand-written overrides and import
+map. From the directory containing `questions/`, rebuild the derived files
+and import them into the collection's bank.
 
 ```bash
 python3 questions/tools/transcriptions_to_curated.py   # transcriptions/*.txt → curated/transcribed-*.json
 python3 questions/build_bank.py                        # → questions.jsonl
-mtrain import questions/questions.jsonl                # → questions/bank
-mtrain validate
+MTRAIN_BANK=questions/bank mtrain import questions/questions.jsonl
+MTRAIN_BANK=questions/bank mtrain validate
 ```
 
 The records name their source and level by short codes. An optional

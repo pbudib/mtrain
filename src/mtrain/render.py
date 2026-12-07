@@ -168,34 +168,28 @@ class MathHelper:
                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
     def render(self, requests: list[dict]) -> list[dict]:
-        results: list[dict | None] = [None] * len(requests)
-        pending = []
-        for i, req in enumerate(requests):
+        results = []
+        for req in requests:
             key = tuple(sorted(req.items()))
-            if key in self.cache:
-                results[i] = self.cache[key]
-            else:
-                pending.append((i, key, req))
-        if pending and not self.dead:
-            try:
-                if self.proc is None or self.proc.poll() is not None:
-                    self._start()
-                payload = "".join(json.dumps(req) + "\n" for _, _, req in pending)
-                self.proc.stdin.write(payload.encode())
-                self.proc.stdin.flush()
-                for i, key, _ in pending:
+            if key not in self.cache and not self.dead:
+                try:
+                    if self.proc is None or self.proc.poll() is not None:
+                        self._start()
+                    # Drain this reply before sending more work. Both pipes have bounded buffers.
+                    self.proc.stdin.write((json.dumps(req) + "\n").encode())
+                    self.proc.stdin.flush()
                     ready, _, _ = select.select([self.proc.stdout], [], [], 10)
                     if not ready:
                         raise TimeoutError("mtrain-math did not answer")
                     line = self.proc.stdout.readline()
                     if not line:
                         raise EOFError("mtrain-math exited")
-                    results[i] = self.cache[key] = json.loads(line)
-            except (OSError, ValueError, TimeoutError, EOFError):
-                self.close()
-                self.dead = True
-        return [r if r is not None else {"ok": False, "error": "helper unavailable"}
-                for r in results]
+                    self.cache[key] = json.loads(line)
+                except (OSError, ValueError, TimeoutError, EOFError):
+                    self.close()
+                    self.dead = True
+            results.append(self.cache.get(key, {"ok": False, "error": "helper unavailable"}))
+        return results
 
     def close(self) -> None:
         if self.proc is not None:
@@ -239,6 +233,7 @@ class Renderer:
             and not os.environ.get("NO_COLOR") and os.environ.get("TERM") != "dumb"
         self.max_width = int(cfg.values["ui"]["width"]) or 88
         self.bank_root: Path | None = None
+        self.problem_dir: Path | None = None
         self.helper: MathHelper | None = None
         self.notice: str | None = None       # why graphics are off, when they were asked for
         self.mode = self._resolve_mode(r["mode"], r["helper"])
@@ -314,7 +309,7 @@ class Renderer:
                 out.append(f"\x1b_G{head};{chunk}\x1b\\")
             # C=1 leaves the cursor in place; step over the cells the image covers.
             return "".join(out) + (f"\x1b[{cols}C" if cols else "")
-        size = len(png_b64) * 3 // 4
+        size = len(png_b64) * 3 // 4 - png_b64.count("=", -2)
         return (f"\x1b]1337;File=inline=1;size={size};width={cols};height={rows};"
                 f"preserveAspectRatio=0:{png_b64}\x07")
 
@@ -506,7 +501,7 @@ class Renderer:
     def _figure(self, target: str, alt: str, indent: int, avail: int) -> None:
         path = None
         if not re.match(r"[a-z]+://", target):
-            for base in (self.bank_root, Path.cwd()):
+            for base in (self.bank_root, self.problem_dir, Path.cwd()):
                 if base and (Path(base) / target).is_file():
                     path = Path(base) / target
                     break

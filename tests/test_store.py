@@ -32,6 +32,9 @@ def test_revision_keeps_the_earlier_verdict(tmp_path):
     store = Store(tmp_path / "r.sqlite")
     sid = store.create_session("practice", ["a"])
     aid = store.create_attempt(sid, "a", 0)
+    with pytest.raises(ValueError, match="still in progress"):
+        store.revise(aid, "correct")
+    assert not store.revisions(aid)
     store.update_attempt(aid, outcome="correct", assessed_by="auto")
     store.revise(aid, "incorrect", "misread the question")
     row = store.attempt(aid)

@@ -56,6 +56,7 @@ def _tally(attempts) -> dict:
         "unaided": sum(1 for a in assessed if independent(a)),
         "helped": sum(1 for a in assessed if a["outcome"] == "correct" and assisted(a)),
         "auto": sum(1 for a in assessed if a["assessed_by"] == "auto"),
+        "self": sum(1 for a in assessed if a["assessed_by"] == "self"),
         "skipped": sum(1 for a in attempts if a["outcome"] == "skipped"),
         "abandoned": sum(1 for a in attempts if a["outcome"] == "abandoned"),
         "median": _median(a["solve_seconds"] for a in assessed),
@@ -124,8 +125,9 @@ def stats_lines(store: Store, bank: Bank, flt: Filter | None = None,
                  f" · {t['incorrect']} incorrect · {t['uncertain']} uncertain")
     lines.append(f"  Correct       {t['unaided']} unaided · {t['helped']} after a hint, "
                  f"answer or solution")
+    ungraded = t["assessed"] - t["auto"] - t["self"]
     lines.append(f"  Verdicts      {t['auto']} checked against a stored key · "
-                 f"{t['assessed'] - t['auto']} self-assessed")
+                 f"{t['self']} self-assessed" + (f" · {ungraded} left ungraded" if ungraded else ""))
     if t["median"]:
         lines.append(f"  Solving time  median {format_duration(t['median'])} · "
                      f"mean {format_duration(t['mean'])} per assessed attempt")
@@ -175,11 +177,9 @@ def stats_lines(store: Store, bank: Bank, flt: Filter | None = None,
         rows = [_group_row(month, months[month], None) for month in sorted(months)[-6:]]
         lines += ["", "By month"] + _table(rows, header)
 
-    latest = store.latest_attempts()
-    again = sum(1 for a in latest.values()
-                if a["outcome"] in ("incorrect", "partial", "uncertain", "skipped", "abandoned")
-                or (a["outcome"] == "correct" and assisted(a)))
-    lines += ["", f"  {again} problem(s) deserve another attempt — see `mtrain review --list`.",
+    again = len(review_queue(store, bank, DEFAULT_REVIEW, flt))
+    lines += ["", f"  {again} problem(s) in this selection currently deserve another attempt "
+              "— see `mtrain review --list`.",
               "  Problems differ widely in difficulty; compare these figures with care."]
     return lines
 
