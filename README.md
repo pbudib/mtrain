@@ -104,9 +104,8 @@ your Markdown bank separately.
 
 ## License
 
-You can use, modify and redistribute mtrain, including its Go helper, under
-the [GNU General Public License, version 3 or later](LICENSE).
+mtrain and its Go helper are licensed under the [Apache License 2.0](LICENSE).
 
 Imported questions, PDFs and independently written problem banks keep their
 own terms. PyYAML uses the [MIT license](https://pyyaml.org/wiki/PyYAML).
-The Go helper uses termtex under the [Apache License 2.0](https://github.com/junosuarez/termtex/blob/v1.0.1/LICENSE).
+See [NOTICE](NOTICE) for the termtex and MathJax credits.

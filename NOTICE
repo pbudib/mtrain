@@ -1,0 +1,8 @@
+mtrain
+
+The Go helper uses termtex, and mtrain's list of supported LaTeX commands
+is generated from termtex. Its font data is derived from MathJax.
+
+termtex (https://github.com/junosuarez/termtex), Apache License 2.0
+Copyright 2026 Juno Suarez
+Copyright (c) 2009-2026 The MathJax Consortium

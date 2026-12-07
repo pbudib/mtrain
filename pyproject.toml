@@ -7,8 +7,8 @@ name = "mtrain"
 version = "0.1.0"
 description = "Mathematical training in the terminal: a problem bank, practice sessions, and honest records."
 readme = "README.md"
-license = "GPL-3.0-or-later"
-license-files = ["LICENSE"]
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
 dependencies = ["PyYAML>=6"]
 
