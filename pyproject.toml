@@ -22,7 +22,7 @@ mtrain = "mtrain.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-mtrain = ["data/*"]
+mtrain = ["data/*", "data/sample-bank/**/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

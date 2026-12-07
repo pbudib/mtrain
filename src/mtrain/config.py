@@ -9,7 +9,9 @@ the XDG conventions and can be overridden with environment variables:
 """
 from __future__ import annotations
 
+import json
 import os
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -125,6 +127,30 @@ def load(path: Path | None = None) -> Config:
                 continue
             values[section][key] = value
     return cfg
+
+
+def set_bank(path: Path, bank: Path, example: str) -> None:
+    """Point paths.bank at bank in the configuration file at path, writing
+    the commented example there first if there is no file yet."""
+    line = f"bank = {json.dumps(str(bank), ensure_ascii=False)}"
+    text = path.read_text(encoding="utf-8") if path.exists() else example
+    header = re.search(r"(?m)^\[paths\][ \t]*$", text)
+    if header is None:
+        text = f"[paths]\n{line}\n\n" + text
+    else:
+        start = header.end()
+        following = re.search(r"(?m)^\[", text[start:])
+        end = start + following.start() if following else len(text)
+        section = text[start:end]
+        for pattern in (r"(?m)^[ \t]*bank[ \t]*=.*$", r"(?m)^[ \t]*#[ \t]*bank[ \t]*=.*$"):
+            if re.search(pattern, section):
+                section = re.sub(pattern, lambda _: line, section, count=1)
+                break
+        else:
+            section = f"\n{line}" + section
+        text = text[:start] + section + text[end:]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
 
 
 def parse_duration(text: str | None) -> float | None:

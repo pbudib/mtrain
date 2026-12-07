@@ -17,26 +17,19 @@ cd mtrain
 uv tool install --python 3.12 .
 ```
 
-From the cloned directory, select the sample bank and open the menu:
+Then run `mtrain`. The first time, it offers a sample bank of 100 problems in
+calculus, linear algebra, analysis and algebra: press **s** to use it. The menu
+should then show **100 problems ready**. Press **3** to try a random problem or
+**1** to start a practice session, and **?** to see what each entry does.
 
-```sh
-mtrain config --init --bank sample/bank
-mtrain
-```
-
-The menu should show **100 problems ready**. Press **3** to try a random
-problem or **1** to start a practice session. After this one-time setup, run
-`mtrain` from any directory. Keep the clone in place while using its sample
-bank.
-
-If your shell can't find `mtrain` after installation, run `uv tool update-shell`,
-open a new terminal, and return to the cloned directory to finish setup.
+If your shell can't find `mtrain` after installation, run `uv tool update-shell`
+and open a new terminal.
 
 ## Practice and review
 
 In the menu, choose **Practice** to start solving. Press `h` for a hint,
-`a` to check your answer or grade your work, and `n` for the next problem.
-Press `?` for all controls. You can also start a session from the command line.
+`a` to check your answer or grade your work, `n` for the next problem and `v`
+for the previous one. Press `?` for all controls. You can also start a session from the command line.
 
 ```sh
 mtrain random                          # One problem at a time, unrecorded
@@ -49,7 +42,10 @@ Practice is unrecorded by default. Unrecorded sessions still remember which
 problems you've seen for `--unseen`. Review and exams keep attempt records
 unless you pass `--no-record`. Use `mtrain topics` and `mtrain sources`
 to find filters. A topic includes its subtopics. To browse individual problems,
-use `mtrain list`, `mtrain search "uniform convergence"` or `mtrain show <id>`.
+choose **Browse problem bank** in the menu: pick a topic, an examination or a
+search result by number to open it, then move through the list with `n` and `v`.
+From the command line, use `mtrain list`, `mtrain search "uniform convergence"`
+or `mtrain show <id>`.
 
 Press `r` for the answer or `s` for the solution during practice.
 Opening the solution switches the timer from solving to
@@ -67,7 +63,10 @@ mtrain reassess 87 partial --reason "sign error in the last step"
 
 ## Use your own problem bank
 
-To switch from the sample to your own collection, run `mtrain config --edit`.
+If you already have a folder of problems, press **f** on the first-run screen
+instead of **s** and give its path.
+
+To switch from the sample to your own collection later, run `mtrain config --edit`.
 Under `[paths]`, change `bank` to the full path of the folder containing your
 problems. Save the file, then run `mtrain config` to check the path and problem
 count. You can also use `MTRAIN_BANK` to choose a bank for a single command.
@@ -117,7 +116,8 @@ Adjust `render.scale` or `render.baseline` if the size or alignment is off.
 
 From a checkout, `make app` installs an editable copy for development.
 `make test` uses temporary copies of the synthetic bank and a fresh records
-database. It also validates all 100 sample problems and checks their answer
+database. It also validates all 100 sample problems (bundled with the package
+in `src/mtrain/data/sample-bank`) and checks their answer
 keys. The graphical rendering tests build the Go helper and skip if the
 toolchain or its dependencies are unavailable.
 

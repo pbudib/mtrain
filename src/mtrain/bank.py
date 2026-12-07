@@ -6,6 +6,8 @@ filters problems, and validates them. It never touches personal records.
 """
 from __future__ import annotations
 
+import difflib
+
 import json
 import random
 import re
@@ -392,6 +394,15 @@ class Topics:
             raise ValueError(f"topic {query!r} is ambiguous: {', '.join(sorted(matches))}")
         return q   # unknown topics are allowed; they simply may match nothing
 
+    def suggest(self, query: str, others=()) -> list[str]:
+        """Topics whose id, last component or title is close to query."""
+        names: dict[str, str] = {}
+        for topic in [*self.titles, *others]:
+            for name in (topic, topic.rsplit(".", 1)[-1], slug(self.title(topic))):
+                names.setdefault(name, topic)
+        close = difflib.get_close_matches(slug(query), list(names), n=4, cutoff=0.6)
+        return list(dict.fromkeys(names[name] for name in close))[:3]
+
     @staticmethod
     def covers(selected: str, topic: str) -> bool:
         return topic == selected or topic.startswith(selected + ".")
@@ -411,12 +422,16 @@ class Bank:
         for p in self.problems:
             self.by_id.setdefault(p.id, p)
 
+    def find(self, ref: str) -> list[Problem]:
+        """The problem with this id, or every problem whose id contains it."""
+        if ref in self.by_id:
+            return [self.by_id[ref]]
+        needle = ref.lower()
+        return [p for p in self.problems if needle in p.id.lower()]
+
     def get(self, ref: str) -> Problem:
         """Find a problem by id, or by a unique fragment of one."""
-        if ref in self.by_id:
-            return self.by_id[ref]
-        needle = ref.lower()
-        hits = [p for p in self.problems if needle in p.id.lower()]
+        hits = self.find(ref)
         if len(hits) == 1:
             return hits[0]
         if not hits:

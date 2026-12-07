@@ -110,7 +110,8 @@ def stats_lines(store: Store, bank: Bank, flt: Filter | None = None,
     period = f"last {format_duration(last_seconds)}" if last_seconds else "all time"
     lines = [f"Recorded practice — {scope}, {period}", ""]
     if not attempts:
-        lines.append("  No recorded attempts yet. `mtrain practice --record` starts one.")
+        lines.append("  No recorded attempts yet. Choose Recorded practice in the menu, or run "
+                     "`mtrain practice --record`.")
         return lines
     t = _tally(attempts)
     session_ids = {a["session_id"] for a in attempts}

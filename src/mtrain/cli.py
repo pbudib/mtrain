@@ -6,10 +6,12 @@ import json
 import os
 import random
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
 from datetime import date
+from importlib import resources
 from pathlib import Path
 
 from . import __version__, bank as bankmod, config as configmod, importing, stats as statsmod, tex
@@ -84,8 +86,22 @@ def add_filters(parser: argparse.ArgumentParser) -> None:
                    help="include problems whose text still needs review")
 
 
+def resolve_topic(app: App, query: str) -> str:
+    """A topic id for what the user typed; an error suggesting close topics
+    when it names neither a known topic nor one any problem uses."""
+    topics = app.bank.topics
+    topic = topics.resolve(query)
+    used = {t for p in app.bank.problems for t in p.topic_list}
+    if topics.known(topic) or any(topics.covers(topic, t) for t in used):
+        return topic
+    close = topics.suggest(query, used)
+    raise UserError(f"Unknown topic {query!r}. "
+                    + (f"Did you mean {' or '.join(close)}?" if close
+                       else "`mtrain topics` lists the topics."))
+
+
 def build_filter(app: App, args, use_default_topics: bool = False) -> Filter:
-    topics = [app.bank.topics.resolve(t) for t in getattr(args, "topic", [])]
+    topics = [resolve_topic(app, t) for t in getattr(args, "topic", [])]
     if not topics and use_default_topics:
         topics = list(app.cfg.get("practice", "topics"))
     for t in getattr(args, "type", []):
@@ -118,8 +134,8 @@ def pool_for(app: App, flt: Filter, unseen: bool = False) -> list:
                 message += (f" {hidden} matching problem(s) still need review; "
                             "add --all to include them.")
         if not app.bank.problems:
-            message = (f"The problem bank at {app.bank.root} is empty. "
-                       "See `mtrain config` and `mtrain import`.")
+            message = (f"The problem bank at {app.bank.root} is empty. Run `mtrain` to start "
+                       "with the sample bank or choose a folder of problems.")
         raise UserError(message)
     return pool
 
@@ -217,7 +233,9 @@ def cmd_review(app: App, args) -> int:
     r = app.renderer
     if not queue:
         r.write("Nothing to review" + (f" ({', '.join(categories)})." if chosen else
-                                       ": no recorded attempt needs another look."))
+                                       ": no recorded attempt needs another look. Problems "
+                                       "you get wrong, skip or solve with help in recorded "
+                                       "practice come back here."))
         return 0
     if args.list:
         r.write(r.style(f"{len(queue)} problem(s) to review — " + ", ".join(categories), "bold"))
@@ -313,31 +331,46 @@ def cmd_resume(app: App, args) -> int:
 
 # -- browsing ---------------------------------------------------------------
 
+def topic_table(app: App, flt: Filter, empty: bool = False) -> list[tuple]:
+    """(topic, ready, all, outside topics.yaml) for each topic, in the
+    hierarchy's order; a parent's counts include its subtopics."""
+    everything = Filter(**{**flt.__dict__, "include_unreviewed": True})
+    total = bankmod.select(app.bank, everything)
+    topics = app.bank.topics
+    listed = list(topics.titles)
+    extra = sorted({t for p in total for t in p.topic_list} - set(listed))
+    rows = []
+    for topic in listed + extra:
+        members = [p for p in total if any(topics.covers(topic, t) for t in p.topic_list)]
+        if members or empty:
+            rows.append((topic, sum(1 for p in members if p.status == "ok"), len(members),
+                         topic in extra))
+    return rows
+
+
+def print_topics(app: App, rows: list[tuple], numbered: bool = False) -> None:
+    r = app.renderer
+    topics = app.bank.topics
+    pad = "    " if numbered else ""
+    r.write(r.style(f"{pad}{'topic':<44} {'ready':>6} {'all':>6}", "dim"))
+    for n, (topic, ready, n_all, extra) in enumerate(rows, 1):
+        depth = topic.count(".")
+        name = "  " * depth + topics.title(topic)
+        line = f"{name:<44} {ready:>6} {n_all:>6}"
+        line = r.style(line, "bold") if depth == 0 else line
+        if numbered:
+            line = r.style(f"{n:>3} ", "accent") + line
+        r.write(line + r.style(f"  {topic}" + ("  (not in topics.yaml)" if extra else ""), "dim"))
+
+
 def cmd_topics(app: App, args) -> int:
     r = app.renderer
     flt = build_filter(app, args)
     everything = Filter(**{**flt.__dict__, "include_unreviewed": True})
     total = bankmod.select(app.bank, everything)
-    ready = [p for p in total if p.status == "ok"]
-    topics = app.bank.topics
-
-    def count(pool, topic):
-        return sum(1 for p in pool if any(topics.covers(topic, t) for t in p.topic_list))
-
-    listed = list(topics.titles)
-    used = {t for p in total for t in p.topic_list}
-    extra = sorted(used - set(listed))
-    r.write(r.style(f"{'topic':<44} {'ready':>6} {'all':>6}", "dim"))
-    for topic in listed + extra:
-        n_all = count(total, topic)
-        if n_all == 0 and not args.empty:
-            continue
-        depth = topic.count(".")
-        name = "  " * depth + topics.title(topic)
-        line = f"{name:<44} {count(ready, topic):>6} {n_all:>6}"
-        r.write((r.style(line, "bold") if depth == 0 else line)
-                + r.style(f"  {topic}" + ("  (not in topics.yaml)" if topic in extra else ""), "dim"))
-    r.write(r.style(f"\n{len(ready)} ready of {len(total)} problems. A parent's count includes "
+    ready = sum(1 for p in total if p.status == "ok")
+    print_topics(app, topic_table(app, flt, args.empty))
+    r.write(r.style(f"\n{ready} ready of {len(total)} problems. A parent's count includes "
                     "its subtopics; a problem may sit under several topics.", "dim"))
     return 0
 
@@ -362,15 +395,21 @@ def cmd_sources(app: App, args) -> int:
     return 0
 
 
-def print_listing(app: App, problems: list) -> None:
+def listing_order(problems: list) -> list:
+    return sorted(problems, key=lambda p: (p.exam_key or "~", p.exam_order))
+
+
+def print_listing(app: App, problems: list, first_number: int | None = None) -> None:
+    """Two lines per problem; numbered from first_number when it is given."""
     r = app.renderer
     width = r.width
-    for p in problems:
+    for n, p in enumerate(problems, first_number or 0):
+        number = f"{n:>3} " if first_number is not None else ""
         flags = ("★" if app.store.bookmarked(p.id) else " ") + ("!" if p.status != "ok" else " ")
-        line = f"{flags} {p.id:<34} {p.type:<16} {', '.join(p.topic_list)}"
+        line = f"{number}{flags} {p.id:<34} {p.type:<16} {', '.join(p.topic_list)}"
         r.write(line[:width])
         first = tex.plain(p.statement[:300])
-        r.write(r.style(f"     {p.source_label()} — {first}"[:width], "dim"))
+        r.write(r.style(f"{' ' * len(number)}     {p.source_label()} — {first}"[:width], "dim"))
 
 
 def cmd_list(app: App, args) -> int:
@@ -381,7 +420,7 @@ def cmd_list(app: App, args) -> int:
     problems = bankmod.select(app.bank, flt)
     if getattr(args, "bookmarked", False):
         problems = [p for p in problems if app.store.bookmarked(p.id)]
-    problems.sort(key=lambda p: (p.exam_key or "~", p.exam_order))
+    problems = listing_order(problems)
     r = app.renderer
     if not problems:
         r.write(f"No problems match ({flt.describe()}).")
@@ -774,25 +813,59 @@ def cmd_doctor(app: App, args) -> int:
 
 # -- the menu ---------------------------------------------------------------
 
+PAGE = 15          # problems per page in the menu's lists
+
+MENU_HELP = [
+    ("Practice", "problems from the topics you choose, one after another; nothing is kept"),
+    ("Recorded practice", "the same, kept in your records for statistics and review"),
+    ("Random problem", "one problem at a time from the whole bank; nothing is kept"),
+    ("Review", "problems you got wrong, skipped or solved with help, longest-waiting first"),
+    ("Browse problem bank", "topics, examinations, search and bookmarks; open any problem"),
+    ("Examination", "a whole examination in its original order; answers stay hidden "
+                    "until you submit"),
+    ("Statistics", "results of your recorded practice"),
+    ("Add a problem", "write a new problem in your editor"),
+]
+
+
+def options(app: App, entries) -> None:
+    """Menu lines: a key, a label, and an optional dim remark."""
+    r = app.renderer
+    for key, label, *remark in entries:
+        note = remark[0] if remark else ""
+        r.write(f"{r.style(key, 'accent')}  {label}" + (r.style(f"  {note}", "dim") if note else ""))
+
+
 def menu(app: App, parser: argparse.ArgumentParser) -> int:
     r = app.renderer
+    if not app.bank.problems and not app.bank.errors and not welcome(app):
+        return 0
+    redraw = True
     while True:
         bank = app.bank
-        ready = sum(1 for p in bank.problems if p.status == "ok")
         unfinished = app.store.active_sessions()
-        r.write()
-        r.write(r.style("mtrain", "bold") + r.style(
-            f"   {ready} problems ready · {len(bank.problems)} in the bank", "dim"))
-        r.rule(min(r.width, 44))
-        entries = [("1", "Practice"), ("2", "Recorded practice"), ("3", "Random problem"),
-                   ("4", "Review"), ("5", "Browse problem bank"), ("6", "Examination"),
-                   ("7", "Statistics"), ("8", "Add a problem")]
-        if unfinished:
-            entries.insert(0, ("r", f"Resume session #{unfinished[0]['id']}"))
-        for key, label in entries:
-            r.write(f"{r.style(key, 'accent')}  {label}")
-        r.write()
-        r.write(f"{r.style('q', 'accent')}  Quit")
+        if redraw:
+            ready = sum(1 for p in bank.problems if p.status == "ok")
+            due = len(statsmod.review_queue(app.store, bank, statsmod.DEFAULT_REVIEW,
+                                            Filter(include_unreviewed=True)))
+            exams = len(bank.exams())
+            recorded = bool(app.store.sessions(limit=1))
+            r.write()
+            r.write(r.style("mtrain", "bold") + r.style(
+                f"   {ready} problems ready · {len(bank.problems)} in the bank", "dim"))
+            r.rule(min(r.width, 44))
+            entries = [("1", "Practice"), ("2", "Recorded practice"), ("3", "Random problem"),
+                       ("4", "Review", f"{due} due" if due else "nothing due yet"),
+                       ("5", "Browse problem bank"),
+                       ("6", "Examination", "" if exams else "none in this bank"),
+                       ("7", "Statistics", "" if recorded else "nothing recorded yet"),
+                       ("8", "Add a problem", f"opens {app.cfg.editor}")]
+            if unfinished:
+                entries.insert(0, ("r", f"Resume session #{unfinished[0]['id']}"))
+            options(app, entries)
+            r.write()
+            options(app, [("?", "What these do"), ("q", "Quit")])
+        redraw = True
         key = app.keys.key()
         if key in ("q", "eof", "esc", None):
             return 0
@@ -801,9 +874,8 @@ def menu(app: App, parser: argparse.ArgumentParser) -> int:
                 Session.resume(app, unfinished[0]).run()
             elif key in ("1", "2"):
                 argv = ["practice"] + (["--record"] if key == "2" else ["--no-record"])
-                topic = app.keys.line("Topic (Enter for all; `mtrain topics` lists them): ")
-                for t in topic.replace(",", " ").split():
-                    argv += ["--topic", t]
+                for topic in ask_topics(app):
+                    argv += ["--topic", topic]
                 count = app.keys.line(f"How many problems (Enter for "
                                       f"{app.cfg.get('practice', 'count') or 'no limit'}, "
                                       "0 for no limit): ")
@@ -823,48 +895,235 @@ def menu(app: App, parser: argparse.ArgumentParser) -> int:
             elif key == "8":
                 dispatch(app, parser.parse_args(["add"]))
                 app.reload_bank()
+            elif key in ("?", "h"):
+                r.write()
+                for label, text in MENU_HELP:
+                    r.write(f"{label:<20} " + r.style(text, "dim"))
+                r.write(r.style("Each of these is also a command; `mtrain --help` lists them.",
+                                "dim"))
+            else:
+                r.write(r.style("Press one of the keys shown, or ? for help.", "dim"))
+                redraw = False
         except (UserError, ValueError) as exc:
             r.write(str(exc))
         except SystemExit:
             pass
+
+
+def ask_topics(app: App) -> list[str]:
+    """Topics for a practice session, typed as names or as numbers from the
+    topic list; an empty list means every topic."""
+    while True:
+        text = app.keys.line("Topic (Enter for all, ? lists them): ").strip()
+        if text != "?":
+            break
+        print_topics(app, topic_table(app, Filter()), numbered=True)
+    if not text:
+        return []
+    words = text.replace(",", " ").split()
+    if all(word.isdigit() for word in words):
+        rows = topic_table(app, Filter())
+        if not all(1 <= int(word) <= len(rows) for word in words):
+            raise UserError(f"Choose topic numbers from 1 to {len(rows)}; ? lists them.")
+        return [rows[int(word) - 1][0] for word in words]
+    chosen = []
+    for part in (part.strip() for part in text.split(",")):
+        try:      # a title with spaces ("group theory"), else several names
+            chosen.append(resolve_topic(app, part))
+        except UserError:
+            if len(part.split()) == 1:
+                raise
+            chosen += [resolve_topic(app, word) for word in part.split()]
+    return chosen
+
+
+def pick_problems(app: App, problems: list, title: str) -> None:
+    """A numbered list, a page at a time. A number opens that problem, and
+    n and v then move through the rest of the list; p practises them all."""
+    r = app.renderer
+    if not problems:
+        r.write(f"No problems: {title}.")
+        return
+    start = 0
+
+    def page() -> int:
+        chunk = problems[start:start + PAGE]
+        r.write()
+        r.write(r.style(title, "bold") + r.style(
+            f"  {start + 1}–{start + len(chunk)} of {len(problems)}", "dim"))
+        print_listing(app, chunk, first_number=start + 1)
+        return start + len(chunk)
+
+    shown = page()
+    while True:
+        prompt = ["number opens a problem"]
+        if shown < len(problems):
+            prompt.append("m more")
+        if start > 0:
+            prompt.append("b previous page")
+        prompt += ["p practise these", "Enter goes back"]
+        text = app.keys.line(" · ".join(prompt) + ": ").strip().lower()
+        if text in ("", "q"):
+            return
+        if text == "m" and shown < len(problems):
+            start = shown
+        elif text == "b" and start > 0:
+            start = max(0, start - PAGE)
+        elif text == "p":
+            ids = [p.id for p in problems]
+            random.shuffle(ids)
+            r.write(r.style(f"Practice — {title} — {len(ids)} problems — not recorded", "dim"))
+            Session(app, "practice", ids, label=title).run()
+        elif text.isdigit() and 1 <= int(text) <= len(problems):
+            Session(app, "view", [p.id for p in problems], pos=int(text) - 1,
+                    label=title).run()
+            start = (int(text) - 1) // PAGE * PAGE
+        else:
+            r.write(r.style(f"Type a number from 1 to {len(problems)}, or press Enter to "
+                            "go back.", "dim"))
+            continue
+        shown = page()
 
 
 def browse(app: App, parser: argparse.ArgumentParser) -> None:
     r = app.renderer
+    redraw = True
     while True:
-        r.write()
-        for key, label in (("t", "Topics"), ("e", "Examinations"), ("s", "Sources"),
-                           ("l", "List problems of a topic"), ("f", "Find text"),
-                           ("o", "Open a problem by id"), ("k", "Bookmarks"), ("q", "Back")):
-            r.write(f"{r.style(key, 'accent')}  {label}")
+        bank = app.bank
+        if redraw:
+            r.write()
+            r.write(r.style("Browse", "bold") + r.style(f"   {len(bank.problems)} problems", "dim"))
+            options(app, [("t", "Topics"), ("a", "All problems"), ("e", "Examinations"),
+                          ("s", "Sources"), ("f", "Find text"), ("o", "Open a problem by id"),
+                          ("k", "Bookmarks"), ("q", "Back")])
+        redraw = True
         key = app.keys.key()
+        everything = Filter(include_unreviewed=True)
         try:
             if key == "t":
-                dispatch(app, parser.parse_args(["topics"]))
+                rows = topic_table(app, Filter())
+                print_topics(app, rows, numbered=True)
+                text = app.keys.line("Topic number to list its problems (Enter goes back): ")
+                if text.isdigit() and 1 <= int(text) <= len(rows):
+                    topic = rows[int(text) - 1][0]
+                    flt = Filter(topics=[topic], include_unreviewed=True)
+                    pick_problems(app, listing_order(bankmod.select(bank, flt)),
+                                  bank.topics.path_title(topic))
+            elif key == "a":
+                pick_problems(app, listing_order(bankmod.select(bank, everything)),
+                              "All problems")
             elif key == "e":
-                dispatch(app, parser.parse_args(["exams"]))
+                exams = exam_table(app)
+                cmd_exams(app, None)
+                if exams:
+                    text = app.keys.line("Examination number to see its questions "
+                                         "(Enter goes back): ")
+                    if text.isdigit() and 1 <= int(text) <= len(exams):
+                        members = exams[int(text) - 1][1]
+                        pick_problems(app, members, members[0].exam_label)
             elif key == "s":
                 dispatch(app, parser.parse_args(["sources"]))
-            elif key == "l":
-                topic = app.keys.line("Topic: ")
-                if topic:
-                    dispatch(app, parser.parse_args(["list", "--all", "--topic", topic]))
             elif key == "f":
                 text = app.keys.line("Find: ")
                 if text:
-                    dispatch(app, parser.parse_args(["search", text]))
+                    flt = Filter(text=text, include_unreviewed=True)
+                    pick_problems(app, listing_order(bankmod.select(bank, flt)),
+                                  f"Problems containing “{text}”")
             elif key == "o":
                 ref = app.keys.line("Problem id (or part of one): ")
-                if ref:
-                    dispatch(app, parser.parse_args(["show", ref]))
+                hits = bank.find(ref) if ref else []
+                if ref and not hits:
+                    r.write(f"No problem id contains {ref!r}; f finds text in statements.")
+                elif len(hits) == 1:
+                    Session(app, "view", [hits[0].id], label=hits[0].id).run()
+                elif hits:
+                    pick_problems(app, listing_order(hits), f"Problem ids containing “{ref}”")
             elif key == "k":
-                dispatch(app, parser.parse_args(["bookmarks"]))
+                marked = [bank.by_id[row["problem_id"]] for row in app.store.bookmarks()
+                          if row["problem_id"] in bank.by_id]
+                if marked:
+                    pick_problems(app, marked, "Bookmarks")
+                else:
+                    r.write("No bookmarks yet. Press b on any problem to bookmark it.")
             elif key in ("q", "esc", "eof", None):
                 return
+            else:
+                r.write(r.style("Press one of the keys shown.", "dim"))
+                redraw = False
         except (UserError, ValueError) as exc:
             r.write(str(exc))
         except SystemExit:
             pass
+
+
+# -- first run --------------------------------------------------------------
+
+def sample_bank() -> Path:
+    """A copy of the bundled sample bank in the data directory, made on first
+    use and kept afterwards, so that edits to it are not lost."""
+    target = configmod.data_dir() / "sample-bank"
+    if not target.is_dir():
+        with resources.as_file(resources.files("mtrain") / "data" / "sample-bank") as source:
+            shutil.copytree(source, target)
+    return target
+
+
+def use_bank(app: App, folder: Path) -> None:
+    """Make folder the problem bank in the configuration file."""
+    r = app.renderer
+    if os.environ.get("MTRAIN_BANK"):
+        r.write(f"MTRAIN_BANK is set in this shell, so the configuration's bank is ignored. "
+                f"Point it at {folder} or unset it.")
+        return
+    path = configmod.config_path()
+    configmod.set_bank(path, folder, EXAMPLE_CONFIG.read_text(encoding="utf-8"))
+    app.cfg = configmod.load()
+    app.reload_bank()
+    for complaint in app.cfg.problems:
+        r.write(f"warning: {complaint}")
+    ready = sum(1 for p in app.bank.problems if p.status == "ok")
+    r.write(f"Problem bank: {folder} ({ready} problems ready).")
+    r.write(r.style(f"Saved in {path}; `mtrain config --edit` changes it later.", "dim"))
+
+
+def welcome(app: App) -> bool:
+    """Shown while the bank is empty. False: the user chose to quit."""
+    r = app.renderer
+    r.write()
+    r.write(r.style("Welcome to mtrain", "bold"))
+    r.write("mtrain shows mathematics problems from a problem bank: a folder of Markdown "
+            "files, one problem each.")
+    r.write(f"There are no problems in {app.cfg.bank} yet.")
+    r.write()
+    options(app, [("s", "Start with the sample bank",
+                   "100 problems: calculus, linear algebra, analysis, algebra"),
+                  ("f", "Use a folder of problems you already have"),
+                  ("m", "Continue to the menu"), ("q", "Quit")])
+    while True:
+        key = app.keys.key()
+        if key == "s":
+            use_bank(app, sample_bank())
+            return True
+        if key == "f":
+            text = app.keys.line("Folder: ")
+            if not text:
+                continue
+            folder = Path(text).expanduser().resolve()
+            if not folder.is_dir():
+                r.write(f"{folder} is not a folder.")
+                continue
+            if not bankmod.problem_files(folder):
+                r.write(f"No problem files (*.md) in {folder}. To bring problems in from "
+                        "elsewhere, see `mtrain import --help` and docs/importing.md.")
+                continue
+            use_bank(app, folder)
+            return True
+        if key == "m":
+            return True
+        if key in ("q", "esc", "eof", None):
+            r.write(r.style("Run `mtrain` again to choose a bank; `mtrain --help` lists "
+                            "every command.", "dim"))
+            return False
 
 
 # -- entry point ------------------------------------------------------------

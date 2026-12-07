@@ -9,6 +9,9 @@ import termios
 import tty
 
 
+ARROWS = {b"A": "up", b"B": "down", b"C": "right", b"D": "left"}
+
+
 class Keys:
     """Single keys without Enter, and whole lines when a sentence is needed."""
 
@@ -18,14 +21,17 @@ class Keys:
             self.interactive = self.stdin.isatty()
         except (AttributeError, ValueError):
             self.interactive = False
+        self.exhausted = False      # piped input has run out
 
     def key(self, timeout: float | None = None) -> str | None:
         """One key press, lower-level names for special keys ('enter', 'esc',
-        'eof'). Returns None when the timeout passes. Ctrl+C raises
+        'eof', 'up', 'down', 'left', 'right', and 'other' for any other
+        escape sequence). Returns None when the timeout passes. Ctrl+C raises
         KeyboardInterrupt as usual."""
         if not self.interactive:
             line = self.stdin.readline()
             if not line:
+                self.exhausted = True
                 return "eof"
             line = line.strip()
             return line[:1] if line else "enter"
@@ -38,10 +44,11 @@ class Keys:
                 return None
             data = os.read(fd, 1)
             if data == b"\x1b":
-                # Swallow the rest of an escape sequence (arrow keys and the like).
+                # Read the rest of an escape sequence (arrow keys and the like),
+                # so that only Esc on its own counts as Esc.
                 while select.select([fd], [], [], 0.02)[0]:
                     data += os.read(fd, 16)
-                return "esc"
+                return ARROWS.get(data[-1:], "other") if len(data) > 1 else "esc"
             while True:      # complete a multi-byte UTF-8 character
                 try:
                     ch = data.decode("utf-8")

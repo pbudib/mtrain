@@ -288,7 +288,7 @@ class Interrupted(Exception):
 @dataclass
 class Session:
     app: object
-    mode: str                                 # random | practice | review | exam
+    mode: str                                 # random | practice | review | exam | view
     queue: list[str]
     record: bool = False
     count_limit: int | None = None
@@ -312,6 +312,7 @@ class Session:
         self.keys = self.app.keys
         self.store = self.app.store
         self.exam = self.mode == "exam"
+        self.view = self.mode == "view"           # browsing: nothing is recorded or tallied
         timer = self.app.cfg.values["ui"]["timer"]
         self.timer = timer if timer in ("live", "static", "off") else "live"
         self.show_timer = self.record or self.time_limit is not None
@@ -429,6 +430,9 @@ class Session:
             except KeyboardInterrupt:
                 self.clear_prompt()
                 raise Interrupted from None
+            if key == "eof" and getattr(self.keys, "exhausted", False):
+                self.clear_prompt()        # piped input ran out: stop as if interrupted
+                raise Interrupted
             self.tick(st)
             if key is not None:
                 self.clear_prompt()
@@ -441,7 +445,7 @@ class Session:
         return sum(1 for st in self.states.values() if st.assessed and st.outcome != "abandoned")
 
     def target(self) -> int | None:
-        if self.exam:
+        if self.exam or self.view:
             return len(self.queue)
         if self.count_limit:
             return self.count_limit
@@ -450,7 +454,7 @@ class Session:
     def more_to_come(self) -> bool:
         """Is there a problem at self.pos to present? May extend the queue
         with a fresh round when the pool is used up and the user agrees."""
-        if self.exam:
+        if self.exam or self.view:
             return 0 <= self.pos < len(self.queue)
         if self.count_limit and self.pos >= self.count_limit:
             return False
@@ -523,7 +527,7 @@ class Session:
         p = st.problem
         r = self.r
         st.visits += 1
-        if not self.exam or st.visits == 1:
+        if not self.view and (not self.exam or st.visits == 1):
             self.store.record_view(p.id)
         self.clear_prompt()
         r.write()
@@ -560,7 +564,11 @@ class Session:
                     ("g", "go to"), ("b", "bookmark"), ("p", "pause"), ("q", "submit")]
             keys = [k for k in keys if k[1] != "—"]
         else:
-            keys = [("a", "assess")]
+            keys = []
+            if not self.view:
+                keys.append(("a", "assess"))
+            elif p.auto_checkable:
+                keys.append(("a", "check"))
             if p.hints:
                 keys.append(("h", "hint"))
             if p.has_answer:
@@ -568,31 +576,63 @@ class Session:
             if p.has_solution:
                 keys.append(("s", "solution"))
             keys += [("b", "bookmark")]
-            if self.mode != "random":
+            if self.can_skip:
                 keys.append(("k", "skip"))
-            keys.append(("n", "next"))
+            if self.pos > 0:
+                keys.append(("v", "prev"))
+            if not (self.view and self.pos >= len(self.queue) - 1):
+                keys.append(("n", "next"))
             if self.show_timer:
                 keys.append(("p", "pause"))
-            keys.append(("q", "quit" if self.mode == "random" else "end"))
+            keys.append(("q", self.quit_label))
         keys.append(("?", "more"))
         self.r.write("  ".join(self.r.style(k, "accent") + " " + self.r.style(label, "dim")
                                for k, label in keys))
 
+    @property
+    def can_skip(self) -> bool:
+        return self.mode in ("practice", "review")
+
+    @property
+    def quit_label(self) -> str:
+        return {"random": "quit", "view": "back"}.get(self.mode, "end")
+
     def help(self) -> None:
-        lines = [
-            "a  assess: check an objective answer, or record your own verdict",
-            "h  next hint                r  answer            s  full solution",
-            "b  bookmark on/off          w  write a note      o  open the original source",
-            "k  skip                     n  next (also Enter) i  problem details and times",
-            "p  pause                    q  end the session   ?  this list",
-        ]
+        """The keys that work here, and nothing else."""
+        hidden = self.exam and not self.submitted
+        item = "question" if self.exam else "problem"
+        if self.view:
+            entries = [("a", "check your answer against the stored key")]
+        elif hidden:
+            entries = [("a", "enter or change your answer")]
+        else:
+            entries = [("a", "assess: check an objective answer, or record your own verdict")]
+        if not hidden:
+            entries += [("h", "next hint"), ("r", "answer"), ("s", "full solution")]
+        entries += [("b", "bookmark on/off"), ("w", "write a note"),
+                    ("o", "open the original source"), ("i", f"{item} details and times")]
+        if self.can_skip:
+            entries.append(("k", "skip"))
+        entries += [("v", f"previous {item} (also ←)"), ("n", f"next {item} (also Enter, →)")]
         if self.exam:
-            lines.insert(1, "v  previous question        g  go to question number")
-            lines.append("Answers, hints and solutions stay hidden until you submit with q.")
+            entries.append(("g", "go to question number"))
+        if self.show_timer:
+            entries.append(("p", "pause"))
         if self.time_limit is not None:
-            lines.append("x  carry on without the time limit")
-        for line in lines:
-            self.say(self.r.style(line, "dim"))
+            entries.append(("x", "carry on without the time limit"))
+        entries.append(("q", {"random": "quit", "view": "back to the list"}.get(
+            self.mode, "submit the examination" if hidden else "end the session")))
+        entries.append(("?", "this list"))
+        cells = [f"{k}  {text}" for k, text in entries]
+        column = max(len(c) for c in cells) + 3
+        if 2 * column <= self.r.width:
+            cells = [cells[i].ljust(column) + (cells[i + 1] if i + 1 < len(cells) else "")
+                     for i in range(0, len(cells), 2)]
+        for line in cells:
+            self.say(self.r.style(line.rstrip(), "dim"))
+        if hidden:
+            self.say(self.r.style("Answers, hints and solutions stay hidden until you submit "
+                                  "with q.", "dim"))
 
     def interact(self, st: AttemptState):
         p = st.problem
@@ -602,7 +642,11 @@ class Session:
             if key in ("?",):
                 self.help()
             elif key == "a":
-                self.assess(st)
+                if self.view and not p.auto_checkable:
+                    self.say(self.r.style("Nothing is assessed while browsing; r shows the "
+                                          "answer. Practice keeps score.", "dim"))
+                else:
+                    self.assess(st)
             elif key == "h":
                 if hidden:
                     self.say(self.r.style("Hints stay hidden until you submit.", "dim"))
@@ -656,7 +700,7 @@ class Session:
                 open_source(self.app, p)
             elif key == "i":
                 self.info(st)
-            elif key == "p":
+            elif key == "p" and self.show_timer:
                 self.pause(st)
             elif key == "x" and self.time_limit is not None:
                 self.limit_waived = True
@@ -664,18 +708,25 @@ class Session:
                     self.settings["limit_waived"] = True
                     self.store.update_session(self.session_id, settings=json.dumps(self.settings))
                 self.say("Time limit lifted.")
-            elif key == "k" and not hidden:
+            elif key == "k" and self.can_skip and not hidden:
                 if not st.assessed:
                     st.outcome = "skipped"
                 self.persist(st, final=True)
                 return "next"
-            elif key in ("n", "enter", " "):
+            elif key in ("n", "enter", " ", "right"):
                 if (self.record and not self.exam and not st.assessed):
                     self.say(self.r.style("Not assessed yet — a to assess, k to skip.", "dim"))
                     continue
+                if self.view and self.pos >= len(self.queue) - 1:
+                    self.say(self.r.style("That was the last one; q goes back.", "dim"))
+                    continue
                 self.persist(st, final=True)
                 return "next"
-            elif key == "v" and self.exam:
+            elif key in ("v", "left"):
+                if self.pos == 0:
+                    self.say(self.r.style(f"This is the first {'question' if self.exam else 'problem'}.",
+                                          "dim"))
+                    continue
                 self.persist(st)
                 return "prev"
             elif key == "g" and self.exam:
@@ -953,6 +1004,8 @@ class Session:
 
     def summary(self) -> None:
         r = self.r
+        if self.view:
+            return
         states = [st for _, st in sorted(self.states.items()) if st.visits]
         rows = [st.as_row() for st in states]
         judged = [row for row in rows if row["outcome"] in ("correct", "partial", "incorrect",

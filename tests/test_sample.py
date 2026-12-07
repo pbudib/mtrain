@@ -1,4 +1,4 @@
-"""The sample bank in sample/bank is what new users see first: keep it valid,
+"""The sample bank in src/mtrain/data/sample-bank is what new users see first: keep it valid,
 complete and self-consistent."""
 from collections import Counter
 from pathlib import Path
@@ -9,7 +9,7 @@ from mtrain import bank as bankmod
 from mtrain import tex
 from mtrain.session import check_choices, check_short_answer
 
-SAMPLE = Path(__file__).resolve().parent.parent / "sample" / "bank"
+SAMPLE = Path(__file__).resolve().parent.parent / "src" / "mtrain" / "data" / "sample-bank"
 
 
 @pytest.fixture(scope="module")
