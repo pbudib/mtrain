@@ -12,10 +12,12 @@ from the checkout.
 
 ```sh
 make app
-MTRAIN_BANK=tests/bank mtrain
+MTRAIN_BANK=sample/bank mtrain
 ```
 
-This opens the menu with the sample bank. The install is editable, so keep the
+This opens the menu with the sample bank: 100 problems, 25 each in calculus,
+linear algebra, analysis and abstract algebra, from routine exercises to
+classic theorems, and a short sample exam. The install is editable, so keep the
 checkout. If your shell can't find `mtrain`, check that `~/.local/bin` is on
 your `PATH`.
 
@@ -100,7 +102,9 @@ your Markdown bank separately.
 
 ## Development
 
-`make test` runs the suite against the sample bank in `tests/bank`.
+`make test` runs the suite against the synthetic fixtures in `tests/bank`, and
+checks that every problem in `sample/bank` validates and that its answer keys
+accept their own answers.
 
 ## License
 

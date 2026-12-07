@@ -2,6 +2,16 @@
 # also selects `analysis.real`. Copy this file to the bank root to customise
 # it; problems may use ids that are not listed here (mtrain validate warns).
 
+calculus: Calculus
+calculus.limits: Limits and Continuity
+calculus.derivatives: Derivatives
+calculus.derivative-applications: Applications of the Derivative
+calculus.integrals: Integrals
+calculus.integration-techniques: Techniques of Integration
+calculus.integral-applications: Applications of the Integral
+calculus.series: Sequences, Series and Taylor Polynomials
+calculus.differential-equations: Differential Equations
+
 analysis: Analysis
 analysis.real: Real Analysis
 analysis.sequences-series: Sequences and Series
