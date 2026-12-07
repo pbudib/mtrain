@@ -24,3 +24,6 @@ dist/
 *.tmp
 .DS_Store
 .claude/
+
+# A local problem bank and its source material; not part of the repository.
+/questions/

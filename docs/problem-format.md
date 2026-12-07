@@ -1,0 +1,128 @@
+# The problem format
+
+A problem is one UTF-8 Markdown file with YAML front matter. The bank is a
+directory of such files, in any layout; mtrain finds them by content, not by
+path. `mtrain validate` checks them and `mtrain add` writes a template.
+
+```markdown
+---
+id: sequences-cesaro-01
+title: Cesàro means
+topics: [analysis.sequences-series]
+type: proof
+difficulty: 2
+language: en
+status: ok
+source:
+  category: textbook
+  reference: "Lecture notes, chapter 3, exercise 7"
+---
+
+## Problem
+
+Let $(x_n)$ be a real sequence with $x_n \to a$. Show that
+$$\frac{x_1 + \cdots + x_n}{n} \to a.$$
+
+## Hints
+
+1. Reduce to the case $a = 0$.
+2. Split the sum at an index beyond which $|x_k| < \varepsilon$.
+
+## Solution
+
+Assume $a = 0$ and fix $\varepsilon > 0$ …
+```
+
+## Front matter
+
+| Field | |
+|---|---|
+| `id` | Required and unique. Lower-case letters, digits, `.`, `_`, `-`. Records refer to problems by id, so never reuse or change one that has been attempted. |
+| `title` | Optional. |
+| `topics` | A list of dotted topic ids, most specific first, e.g. `analysis.real`. Empty means unclassified. |
+| `type` | `proof`, `computation`, `written`, `short-answer`, `multiple-choice`, `multiple-select`, `counterexample`. |
+| `difficulty` | An integer from 1 to 5, or `null`. Never guessed by mtrain. |
+| `language` | e.g. `en`, `pt`. |
+| `status` | `ok` (drawn for practice), `needs-review` (kept and browsable, left out of practice unless `--all`), `draft`. |
+| `flags` | Free-form markers such as `source-note`, shown in the problem details. |
+| `source` | Where the problem comes from; see below. |
+| `other_sources` | Further sources of the same problem, in the same shape. Filled when an import finds a duplicate. |
+| `answer` | Machine-checkable key; see below. |
+
+Unknown fields are kept when a file is rewritten.
+
+### `source`
+
+All optional: `category` (`entrance-exam`, `qualifying-exam`, `textbook`,
+`olympiad`, `paper`, `classic`, `original`, `research`, `other`),
+`institution`, `examination`, `level`, `year`, `term`, `section`, `question`,
+`url`, `file` (a path relative to the bank root, e.g. the original PDF),
+`pages`, `reference`, `note`.
+
+Problems that share `institution`, `examination`, `year` and `term` form an
+examination for `mtrain exam`, ordered by `section` and `question`.
+
+### `answer`
+
+```yaml
+answer:
+  choices: [B]          # multiple-choice: exactly one label
+  # choices: [a, c]     # multiple-select: every correct label
+  # choices: []         # multiple-select: none is correct (type "none" to answer)
+  # accepted: ["1/2", "0.5"]   # short-answer
+  status: official      # optional: where the key comes from
+  note: "Key read from the printed solution."
+```
+
+A multiple-choice or multiple-select problem with `choices` and a
+`## Choices` section is checked automatically. A short answer is compared with
+`accepted` after trimming; two plain numbers are compared by value. If mtrain
+cannot tell whether a short answer is right it says so and leaves the verdict
+to you. Everything else is self-assessed.
+
+Leave `answer` out when the source gives no key. Do not fill it from memory.
+
+## Sections
+
+Second-level headings, all optional except the statement:
+
+| Heading | |
+|---|---|
+| `## Problem` | The statement. (`## Statement` is accepted.) |
+| `## Choices` | One item per choice: `- (A) text`. Labels are one to three letters or digits, as the source prints them. Continuation lines belong to the item above. |
+| `## Hints` | A numbered list; each item is one hint, revealed one at a time. Unnumbered text is a single hint. |
+| `## Answer` | The final answer in words or formulas, shown with `r`. |
+| `## Solution` | The full solution, shown with `s`. |
+| `## References` | Citations. |
+| `## Notes` | Remarks about the problem or its source. |
+
+Other headings are preserved but not shown in sessions. Hints, answer and
+solution are never displayed until asked for.
+
+## Mathematics
+
+Inline `$…$`, display `$$…$$`, in LaTeX. A literal dollar sign is `\$`.
+
+The validator reports unbalanced delimiters, braces and `\left`/`\right`, and
+`\begin`/`\end` mismatches: as errors for a problem marked `ok`, as warnings
+otherwise. A formula using a command termtex does not know is still valid; it
+is shown as Unicode text instead of an image. `mtrain show <id>` is the quick
+way to look at the result.
+
+## Figures
+
+```markdown
+![Five discs in the complex plane](figures/gershgorin.png)
+```
+
+on a line of its own. The path is relative to the bank root (or to the problem
+file). PNG files are shown inline in graphical mode; in text mode, and for
+other formats, the caption and the path are printed. The validator reports a
+missing file.
+
+## Topics
+
+`mtrain topics --empty` lists the known topic ids. A bank can define its own
+hierarchy in a `topics.yaml` at its root, replacing the built-in one
+(`src/mtrain/data/topics.yaml` shows the shape). A topic id that is not listed
+is a warning, not an error, and still works as a filter.
