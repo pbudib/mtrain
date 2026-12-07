@@ -528,7 +528,7 @@ class Session:
         print_statement(self.app, p)
         r.rule()
         self.command_bar(st)
-        if st.assessed or self.submitted:
+        if st.assessed or st.solution_revealed or self.submitted:
             st.review.start()
         else:
             st.solve.start()

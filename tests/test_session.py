@@ -296,6 +296,21 @@ def test_interrupted_session_survives_and_resumes(make_app, clock):
     assert again.store.active_sessions() == []
 
 
+def test_resume_after_opening_solution_continues_reading_timer(make_app, clock):
+    app = make_app()
+    app.keys = Interrupting([clock.advance(30), "s", clock.advance(5)])
+    session = Session(app, "practice", ["syn-uniform"], record=True, count_limit=1)
+    assert session.run() == 130
+    app.close()
+
+    clock.t += 600  # Time with the app closed.
+    again = make_app([clock.advance(15), "a", "c", "n"])
+    assert Session.resume(again, again.store.active_sessions()[0]).run() == 0
+    attempt, = again.store.attempts()
+    assert attempt["solve_seconds"] == 30
+    assert attempt["review_seconds"] == 20
+
+
 def test_progress_is_written_as_it_happens(make_app, clock):
     """Nothing waits for the end of the session to reach the disk."""
     app = make_app()
