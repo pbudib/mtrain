@@ -1,7 +1,8 @@
 # Importing and transcription
 
-`mtrain import` reads Markdown problem files or an acquisition-stage JSONL
-file. Run `mtrain config` first to see which bank will receive the problems.
+If you have a folder of Markdown exercises, check that each file follows the
+[problem format](problem-format.md). Run `mtrain config` to see which bank
+will receive them.
 
 ## Markdown files
 
@@ -36,11 +37,12 @@ with the bank when making a backup.
 Every run rewrites `<bank>/_import-report.md` with what happened and what the
 bank now holds.
 
-## Collected source material
+## Example workflow for rebuilding an exam bank from PDFs
 
-The following layout belongs to the separate `questions/` collection. Its
-scripts and PDFs are maintained alongside that collection. A Markdown bank
-only needs the preceding section.
+One exam collection keeps its PDFs, transcriptions and conversion scripts
+together in a separate `questions/` repository. Its scripts produce a JSONL
+file with one record per question, which `mtrain import` can read. The layout
+and rebuild commands below are specific to that collection.
 
 ```
 questions/

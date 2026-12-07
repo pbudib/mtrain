@@ -7,64 +7,36 @@ needed help.
 
 ## Install and try it
 
-With Python 3.11+, Make and [uv](https://docs.astral.sh/uv/) installed, run
-these commands from the checkout.
+On macOS or Linux, you'll need Git and [uv](https://docs.astral.sh/uv/getting-started/installation/).
+Clone the repository and install the `mtrain` command. uv downloads Python 3.12
+if needed.
 
 ```sh
-make app
-MTRAIN_BANK=sample/bank mtrain
+git clone https://github.com/pbudib/mtrain.git
+cd mtrain
+uv tool install --python 3.12 .
 ```
 
-This opens the menu with 100 sample problems, 25 each in calculus, linear
-algebra, analysis and abstract algebra. The sample exam draws eight questions
-from across those subjects. To try individual commands against the same bank,
-set its path for your shell session.
+From the cloned directory, select the sample bank and open the menu:
 
 ```sh
-export MTRAIN_BANK="$PWD/sample/bank"
-mtrain show calc-integral-arctan
-mtrain practice -t calculus -n 3 --record
-mtrain exam sample --no-record
+mtrain config --init --bank sample/bank
+mtrain
 ```
 
-Run `unset MTRAIN_BANK` when you finish with the sample. The install is
-editable, so keep the checkout. If your shell can't find `mtrain`, add the
-directory printed by `uv tool dir --bin` to your `PATH`.
+The menu should show **100 problems ready**. Press **3** to try a random
+problem or **1** to start a practice session. After this one-time setup, run
+`mtrain` from any directory. Keep the clone in place while using its sample
+bank.
 
-Formulas display as Unicode text. For typeset formulas in iTerm2, kitty,
-Ghostty or WezTerm, build the optional helper with `make helper` (Go 1.26.5+
-toolchain). Use `make install` to build the helper and install the app together.
-Run `mtrain doctor` in your terminal to preview formulas and check the render mode.
-Adjust `render.scale` or `render.baseline` if the size or alignment is off.
-
-## Use your own problem bank
-
-mtrain looks for `./questions/bank`, then `~/.local/share/mtrain/bank`. To use
-the same bank from any directory, give its path when creating your config.
-
-```sh
-mtrain config --init --bank /path/to/bank
-```
-
-If you already have a config, run `mtrain config --edit` and set `bank` under
-`[paths]`. Use `MTRAIN_BANK` for a one-off override.
-
-Each problem is a Markdown file with YAML front matter. Keep its ID when you
-move or rename the file so its history stays attached.
-
-```sh
-mtrain add -t analysis.real --type proof
-mtrain list -t analysis.real           # Find the ID to use with mtrain edit
-mtrain import path/to/problems        # Import into the active bank
-mtrain validate
-```
-
-See the [problem format](docs/problem-format.md) for a file example and the
-[import guide](docs/importing.md) for bulk imports and PDF transcription.
+If your shell can't find `mtrain` after installation, run `uv tool update-shell`,
+open a new terminal, and return to the cloned directory to finish setup.
 
 ## Practice and review
 
-Run `mtrain` for the menu. Each session type also has a command.
+In the menu, choose **Practice** to start solving. Press `h` for a hint,
+`a` to check your answer or grade your work, and `n` for the next problem.
+Press `?` for all controls. You can also start a session from the command line.
 
 ```sh
 mtrain random                          # One problem at a time, unrecorded
@@ -79,9 +51,8 @@ unless you pass `--no-record`. Use `mtrain topics` and `mtrain sources`
 to find filters. A topic includes its subtopics. To browse individual problems,
 use `mtrain list`, `mtrain search "uniform convergence"` or `mtrain show <id>`.
 
-During practice, press `a` to check your answer against the key or grade your
-own work. Press `h` for a hint, `r` for the answer, `s` for the solution and
-`?` for all controls. Opening the solution switches the timer from solving to
+Press `r` for the answer or `s` for the solution during practice.
+Opening the solution switches the timer from solving to
 reading. In an exam, hints and solutions stay hidden until you submit with `q`.
 
 `mtrain review --list` shows which problems are worth another attempt and why,
@@ -93,6 +64,29 @@ mtrain stats --last 30d
 mtrain history --session 12            # Lists attempt IDs
 mtrain reassess 87 partial --reason "sign error in the last step"
 ```
+
+## Use your own problem bank
+
+To switch from the sample to your own collection, run `mtrain config --edit`.
+Under `[paths]`, change `bank` to the full path of the folder containing your
+problems. Save the file, then run `mtrain config` to check the path and problem
+count. You can also use `MTRAIN_BANK` to choose a bank for a single command.
+
+To write a problem, run `mtrain add`. It opens a Markdown template in your
+editor. Keep the problem's ID when you move or rename its file so its history
+stays attached.
+
+For a whole problem set, you can give an AI assistant the original and the
+[problem format](docs/problem-format.md) and ask for one Markdown file per
+exercise.
+
+```sh
+mtrain import path/to/problems
+mtrain validate
+```
+
+For figures, repeat imports and the PDF transcription example, see the
+[import guide](docs/importing.md).
 
 ## Settings and records
 
@@ -113,8 +107,15 @@ mtrain export --format csv -o attempts.csv
 To restore a backup, quit mtrain and copy it over the active database. Back up
 your Markdown bank separately.
 
+Formulas display as Unicode text. For typeset formulas in iTerm2, kitty,
+Ghostty or WezTerm, open a terminal in the mtrain folder and build the optional helper with
+`make helper` (requires Make and a Go 1.26.5+ toolchain).
+Run `mtrain doctor` in your terminal to preview formulas and check the render mode.
+Adjust `render.scale` or `render.baseline` if the size or alignment is off.
+
 ## Development
 
+From a checkout, `make app` installs an editable copy for development.
 `make test` uses temporary copies of the synthetic bank and a fresh records
 database. It also validates all 100 sample problems and checks their answer
 keys. The graphical rendering tests build the Go helper and skip if the
