@@ -782,7 +782,7 @@ $$A = \begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix}, \qquad f(x) = \begin{cases} 
 
 Português: afirmação, sequência, função contínua, é, ç, ã, õ.
 
-Fallbacks, on purpose: a command termtex lacks is shown as text, $\foo{x} + \alpha$; damaged LaTeX is shown as source, $\frac{1}{$."""
+Fallbacks, on purpose: an undefined LaTeX command is shown as text, $\foo{x} + \alpha$; damaged LaTeX is shown as source, $\frac{1}{$."""
 
 
 def cmd_doctor(app: App, args) -> int:
@@ -796,6 +796,14 @@ def cmd_doctor(app: App, args) -> int:
           + ("; inside tmux/screen" if t.multiplexed else ""))
     print(f"image protocol  {t.protocol or 'none detected'}")
     print(f"math helper     {helper or 'not found — run `make helper` (needs Go)'}")
+    for tool in ("latex", "dvipng"):
+        print(f"{tool:<16}{shutil.which(tool) or 'not found — install TeX Live/MacTeX (see README)'}")
+    if helper:
+        try:
+            check = subprocess.run([helper, "--check"], capture_output=True, text=True, timeout=10)
+            print(f"helper check    {(check.stdout if check.returncode == 0 else check.stderr).strip()}")
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            print(f"helper check    {exc}")
     print(f"render mode     {r.mode} (configured: {app.cfg.get('render', 'mode')})"
           + (f"; math colour {r.color}" if r.mode == "graphical" else ""))
     if r.notice:

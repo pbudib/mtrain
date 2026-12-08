@@ -29,13 +29,13 @@ def test_sample_bank_validates_without_errors_or_warnings(sample):
     assert [str(i) for i in bankmod.validate_bank(sample)] == []
 
 
-def test_every_formula_is_drawn_by_termtex():
+def test_every_formula_is_structurally_valid():
     for path in SAMPLE.rglob("*.md"):
         segments, problems = tex.split_math(path.read_text())
         assert not problems, path
         for kind, src in segments:
             if kind != "text":
-                assert not tex.check_math(src) and not tex.unsupported_by_termtex(src), (path, src)
+                assert not tex.check_math(src), (path, src)
 
 
 def test_sample_bank_shows_every_feature(sample):

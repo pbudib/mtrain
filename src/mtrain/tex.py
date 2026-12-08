@@ -7,8 +7,6 @@ command is shown as its source (\\foo) rather than silently disappearing.
 from __future__ import annotations
 
 import re
-from functools import lru_cache
-from importlib import resources
 
 # -- finding math in text ---------------------------------------------------
 
@@ -82,7 +80,6 @@ def image_targets(text: str) -> list[str]:
 
 # -- checking ---------------------------------------------------------------
 
-_COMMAND = re.compile(r"\\([A-Za-z]+)\*?")
 _ENV = re.compile(r"\\(begin|end)\s*\{([A-Za-z]+\*?)\}")
 
 
@@ -135,28 +132,6 @@ def check_text(text: str) -> list[str]:
             snippet = content[:40].replace("\n", " ")
             problems.append(f"{problem} in “{snippet}{'…' if len(content) > 40 else ''}”")
     return problems
-
-
-@lru_cache(maxsize=1)
-def termtex_commands() -> frozenset[str]:
-    data = resources.files("mtrain").joinpath("data/termtex_commands.txt").read_text()
-    return frozenset(data.split())
-
-
-_TERMTEX_ENVS = frozenset(
-    "matrix pmatrix bmatrix Bmatrix vmatrix Vmatrix smallmatrix cases array aligned align "
-    "align* gathered gather gather* equation equation* split eqnarray eqnarray* alignat "
-    "alignat* subarray multline multline*".split())
-
-
-def unsupported_by_termtex(src: str) -> list[str]:
-    """Commands and environments termtex would silently draw nothing for."""
-    known = termtex_commands()
-    bad = sorted({"\\" + name for name in _COMMAND.findall(src)
-                  if name not in known and name not in ("begin", "end")})
-    bad += sorted({f"{name} environment" for _, name in _ENV.findall(src)
-                   if name not in _TERMTEX_ENVS})
-    return bad
 
 
 # -- Unicode approximation --------------------------------------------------

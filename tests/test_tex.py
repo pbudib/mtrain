@@ -55,11 +55,5 @@ def test_display_matrix_and_cases_layout():
     assert tex.to_unicode(r"\begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix}") == "(1, 2; 3, 4)"
 
 
-def test_termtex_allowlist():
-    assert tex.unsupported_by_termtex(r"\frac{a}{b} + \alpha + \mathbb{R}") == []
-    assert tex.unsupported_by_termtex(r"\foo{x}") == [r"\foo"]
-    assert tex.unsupported_by_termtex(r"\begin{tikzcd} a \end{tikzcd}") == ["tikzcd environment"]
-
-
 def test_plain_one_line():
     assert tex.plain("Seja $G$ um\ngrupo com $x^2$") == "Seja G um grupo com x²"

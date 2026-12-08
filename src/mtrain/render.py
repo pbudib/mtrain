@@ -2,13 +2,13 @@
 
 Three ways to show a formula, tried in this order when the mode allows:
 
-  graphical  typeset by termtex (through the mtrain-math helper) and shown as
+  graphical  typeset by LaTeX (through the mtrain-math helper) and shown as
              an inline image, via iTerm2's image protocol or kitty's;
   text       a Unicode approximation (x² + y²);
   raw        the LaTeX source.
 
-A formula that is structurally damaged is shown as source; one that uses a
-command termtex does not know is shown as Unicode text. Nothing here raises:
+A formula that is structurally damaged is shown as source; one that LaTeX
+cannot compile is shown as Unicode text. Nothing here raises:
 a failure anywhere degrades to the next way of showing the formula.
 
 Problems use the terminal's normal scrolling buffer, including graphical math.
@@ -330,8 +330,7 @@ class Renderer:
             display = kind == "display"
             if self.mode == "raw" or tex.check_math(src):
                 items[i] = self._raw_item(src, display)
-            elif (self.mode == "graphical" and not tex.unsupported_by_termtex(src)
-                  and (display or self.inline == "image")):
+            elif self.mode == "graphical" and (display or self.inline == "image"):
                 resp, = self.helper.render([self._math_request(src, display, avail)])
                 if resp.get("needs_display"):
                     # Keep punctuation with the equation when it moves out of a sentence.

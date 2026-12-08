@@ -1,8 +1,8 @@
 mtrain
 
-The Go helper uses termtex, and mtrain's list of supported LaTeX commands
-is generated from termtex. Its font data is derived from MathJax.
+The optional graphical helper invokes the user's installed latex and dvipng
+programs. TeX distributions, LaTeX packages, fonts and dvipng retain their
+respective licenses and are not bundled with mtrain.
 
-termtex (https://github.com/junosuarez/termtex), Apache License 2.0
-Copyright 2026 Juno Suarez
-Copyright (c) 2009-2026 The MathJax Consortium
+LaTeX: https://www.latex-project.org/
+dvipng: https://ctan.org/pkg/dvipng
