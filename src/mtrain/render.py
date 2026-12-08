@@ -293,11 +293,11 @@ class Renderer:
         self.write(self.style("─" * (width or self.width), "dim"))
 
     # -- math ----
-    def _requests(self, formulas: list[tuple[str, bool]], max_cols: int) -> list[dict]:
+    def _math_request(self, src: str, display: bool, max_cols: int) -> dict:
         em = 2.0 * self.term.cell_w * self.scale
-        return [{"tex": src, "display": display, "cw": self.term.cell_w, "ch": self.term.cell_h,
-                 "em": em, "color": self.color, "max_cols": max_cols,
-                 "baseline": self.baseline} for src, display in formulas]
+        return {"tex": src, "display": display, "auto_display": not display,
+                "cw": self.term.cell_w, "ch": self.term.cell_h, "em": em,
+                "color": self.color, "max_cols": max_cols, "baseline": self.baseline}
 
     def _image_sequence(self, png_b64: str, cols: int, rows: int) -> str:
         if self.term.protocol == "kitty":
@@ -314,9 +314,8 @@ class Renderer:
                 f"preserveAspectRatio=0:{png_b64}\x07")
 
     def _math_items(self, segments: list[tuple[str, str]], avail: int) -> list[_Item | None]:
-        """One layout item per math segment (None for text segments)."""
+        """Build math items, consuming adjacent punctuation for promoted displays."""
         items: list[_Item | None] = [None] * len(segments)
-        graphical: list[int] = []
         for i, (kind, src) in enumerate(segments):
             if kind == "text":
                 continue
@@ -325,14 +324,17 @@ class Renderer:
                 items[i] = self._raw_item(src, display)
             elif (self.mode == "graphical" and not tex.unsupported_by_termtex(src)
                   and (display or self.inline == "image")):
-                graphical.append(i)
-            else:
-                items[i] = self._text_item(src, display)
-        if graphical:
-            responses = self.helper.render(self._requests(
-                [(segments[i][1], segments[i][0] == "display") for i in graphical], avail))
-            for i, resp in zip(graphical, responses):
-                display = segments[i][0] == "display"
+                resp, = self.helper.render([self._math_request(src, display, avail)])
+                if resp.get("needs_display"):
+                    # Keep punctuation with the equation when it moves out of a sentence.
+                    following = (segments[i + 1][1] if i + 1 < len(segments)
+                                 and segments[i + 1][0] == "text" else "")
+                    suffix = re.match(r"[.,;:!?)]*", following).group()
+                    resp, = self.helper.render([self._math_request(src + suffix, True, avail)])
+                    if resp.get("ok"):
+                        display = True
+                        if suffix:
+                            segments[i + 1] = ("text", following[len(suffix):])
                 if resp.get("ok"):
                     seq = self._image_sequence(resp["png"], resp["cols"], resp["rows"])
                     if display:
@@ -340,7 +342,9 @@ class Renderer:
                     else:
                         items[i] = _Item("image", seq, resp["cols"])
                 else:
-                    items[i] = self._text_item(segments[i][1], display)
+                    items[i] = self._text_item(src, display)
+            else:
+                items[i] = self._text_item(src, display)
         return items
 
     def _text_item(self, src: str, display: bool) -> _Item:
@@ -460,6 +464,8 @@ class Renderer:
                 blank_pending = False
                 block_w = max(w for _, w in it.lines)
                 lead = " " * (indent + max(0, (avail - block_w) // 2))
+                if first and first_prefix is not None:
+                    lead = first_prefix.rjust(indent) + lead[indent:]
                 if not textual and self.term.protocol == "kitty":
                     # Make room first, so an image near the bottom is not cut off.
                     self.out.write("\n" * it.rows + f"\x1b[{it.rows}A")

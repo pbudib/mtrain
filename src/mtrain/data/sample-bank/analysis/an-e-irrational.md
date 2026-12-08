@@ -14,7 +14,9 @@ source:
 
 ## Problem
 
-Prove that $e = \displaystyle\sum_{k=0}^\infty \frac{1}{k!}$ is irrational.
+Use the series
+$$e = \sum_{k=0}^\infty \frac{1}{k!}$$
+to prove that $e$ is irrational.
 
 ## Hints
 

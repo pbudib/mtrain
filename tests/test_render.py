@@ -157,6 +157,25 @@ def test_inline_text_setting(helper_path):
     r.close()
 
 
+@pytest.mark.parametrize("protocol", ["iterm", "kitty"])
+def test_tall_inline_math_moves_to_display(helper_path, protocol):
+    term = Terminal(is_tty=True, columns=80, cell_w=10, cell_h=20, protocol=protocol)
+    r, out = renderer("graphical", term, helper=helper_path, color="#202020")
+    series = r"e = \displaystyle\sum_{k=0}^\infty \frac{1}{k!}"
+    r.markdown(f"Use $x^2$ and the series ${series}$. Then continue.")
+    lines = [s for s in out.getvalue().splitlines() if s]
+    assert len(lines) == 3 and lines[2] == "Then continue."
+    assert (";height=1;" if protocol == "iterm" else ",r=1,") in lines[0]
+    expected, = r.helper.render([r._math_request(series + ".", True, r.width)])
+    assert expected["rows"] > 1
+    assert r._image_sequence(expected["png"], expected["cols"], expected["rows"]) in lines[1]
+    out.seek(0)
+    out.truncate()
+    r.markdown(f"${series}$", indent=6, first_prefix="(a) ")
+    assert "(a) " in out.getvalue()
+    r.close()
+
+
 @pytest.mark.parametrize("data", [b"a", b"ab", b"abc"])
 def test_iterm_reports_decoded_image_size(data):
     r, _ = renderer("text")

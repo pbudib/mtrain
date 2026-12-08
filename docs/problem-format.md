@@ -103,6 +103,9 @@ solution are never displayed until asked for.
 ## Mathematics
 
 Inline `$…$`, display `$$…$$`, in LaTeX. A literal dollar sign is `\$`.
+Use display math for a formula that deserves its own line in every render mode.
+In graphical mode, mtrain also gives an inline formula its own line when
+fitting it into one terminal row would make it too small to read.
 
 The validator reports unbalanced delimiters, braces and `\left`/`\right`, and
 `\begin`/`\end` mismatches: as errors for a problem marked `ok`, as warnings

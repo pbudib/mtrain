@@ -26,7 +26,7 @@ import (
 	"github.com/junosuarez/termtex/pkg/tex"
 )
 
-const version = "1"
+const version = "2"
 
 // layoutSize is the font size formulas are laid out at. termtex measures a
 // page in units of FontSize*1.23, so one em is layoutEm units; the raster
@@ -37,22 +37,24 @@ const (
 )
 
 type request struct {
-	Tex      string  `json:"tex"`
-	Display  bool    `json:"display"`
-	CellW    int     `json:"cw"`       // cell width in device pixels
-	CellH    int     `json:"ch"`       // cell height in device pixels
-	Em       float64 `json:"em"`       // device pixels per em of math
-	Color    string  `json:"color"`    // "#rrggbb"
-	MaxCols  int     `json:"max_cols"` // widest the image may be
-	Baseline float64 `json:"baseline"` // text baseline, as a fraction of the cell height from its top
+	Tex         string  `json:"tex"`
+	Display     bool    `json:"display"`
+	AutoDisplay bool    `json:"auto_display"` // caller can lay out a tall inline formula separately
+	CellW       int     `json:"cw"`           // cell width in device pixels
+	CellH       int     `json:"ch"`           // cell height in device pixels
+	Em          float64 `json:"em"`           // device pixels per em of math
+	Color       string  `json:"color"`        // "#rrggbb"
+	MaxCols     int     `json:"max_cols"`     // widest the image may be
+	Baseline    float64 `json:"baseline"`     // text baseline, as a fraction of the cell height from its top
 }
 
 type response struct {
-	OK    bool   `json:"ok"`
-	Error string `json:"error,omitempty"`
-	Cols  int    `json:"cols,omitempty"`
-	Rows  int    `json:"rows,omitempty"`
-	PNG   string `json:"png,omitempty"` // base64
+	NeedsDisplay bool   `json:"needs_display,omitempty"`
+	OK           bool   `json:"ok"`
+	Error        string `json:"error,omitempty"`
+	Cols         int    `json:"cols,omitempty"`
+	Rows         int    `json:"rows,omitempty"`
+	PNG          string `json:"png,omitempty"` // base64
 }
 
 var (
@@ -135,6 +137,11 @@ func render(req request) (resp response) {
 			// whole row instead and center the ink in it.
 			fit = math.Min(1, ch/(page.Height*scale))
 			anchored = false
+		}
+		// Even centering the ink cannot keep this formula legible in one row.
+		// Ask the caller for a display request before rasterizing it.
+		if req.AutoDisplay && fit < 0.70 {
+			return response{NeedsDisplay: true}
 		}
 		scale *= fit
 		if req.MaxCols > 0 && page.Width*scale > float64(req.MaxCols)*cw {
