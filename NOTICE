@@ -7,3 +7,10 @@ npm installs the upstream packages with their respective license notices.
 MathJax: https://github.com/mathjax/MathJax
 New Computer Modern: https://github.com/mathjax/MathJax-newcm-font
 resvg-js: https://github.com/thx/resvg-js
+
+The optional Go helper uses termtex. mtrain's termtex command list is
+generated from termtex, which uses font data derived from MathJax.
+
+termtex (https://github.com/junosuarez/termtex), Apache License 2.0
+Copyright 2026 Juno Suarez
+Copyright (c) 2009-2026 The MathJax Consortium

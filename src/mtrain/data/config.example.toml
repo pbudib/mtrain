@@ -17,11 +17,12 @@ include_unreviewed = false  # true: also draw problems whose text needs review
 
 [render]
 mode = "auto"               # auto | graphical | text | raw
+backend = "mathjax"         # mathjax | termtex (graphical math only)
 scale = 1.0                 # size of typeset mathematics relative to the terminal font
 color = "auto"              # auto = the terminal's own text colour, or "#rrggbb"
 inline = "image"            # image | text: inline formulas in graphical mode
 baseline = 0.78             # where the text baseline sits in a cell (0 = top, 1 = bottom)
-helper = ""                 # path to mtrain-math; empty = found on PATH
+helper = ""                 # override the helper path for the selected backend
 
 [ui]
 editor = ""                 # empty = $VISUAL, then $EDITOR, then vi

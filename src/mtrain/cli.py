@@ -804,14 +804,16 @@ Fallbacks, on purpose: an undefined LaTeX command is shown as text, $\foo{x} + \
 def cmd_doctor(app: App, args) -> int:
     r = app.renderer
     t = r.term
-    helper = find_helper(app.cfg.get("render", "helper"))
+    helper = find_helper(app.cfg.get("render", "helper"), r.backend)
     print(f"mtrain {__version__} · Python {sys.version.split()[0]}")
     print(f"terminal        {os.environ.get('TERM_PROGRAM', '?')} "
           f"{os.environ.get('TERM_PROGRAM_VERSION', '')} (TERM={os.environ.get('TERM', '?')})")
     print(f"tty             {t.is_tty}; {t.columns} columns; cell {t.cell_w}×{t.cell_h} px"
           + ("; inside tmux/screen" if t.multiplexed else ""))
     print(f"image protocol  {t.protocol or 'none detected'}")
-    print(f"math helper     {helper or 'not found — run `make helper` (needs Node.js and npm)'}")
+    install = "make helper" if r.backend == "mathjax" else "make helper-termtex"
+    print(f"math backend    {r.backend}")
+    print(f"math helper     {helper or f'not found — run `{install}`'}")
     if helper:
         try:
             check = subprocess.run([helper, "--check"], capture_output=True, text=True, timeout=10)

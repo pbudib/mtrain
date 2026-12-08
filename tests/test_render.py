@@ -9,7 +9,7 @@ import pytest
 
 from mtrain import config as configmod
 from mtrain import tex
-from mtrain.render import MathHelper, Renderer, Terminal, text_width
+from mtrain.render import MathHelper, Renderer, Terminal, find_helper, text_width
 
 REPO = Path(__file__).resolve().parent.parent
 TEXT = ("Seja $f:[0,1]\\to\\mathbb{R}$ contínua, com $\\foo{x}$ e $\\frac{1}{$ no meio.\n\n"
@@ -104,6 +104,41 @@ def helper_path():
     checked = subprocess.run([str(target), "--check"], capture_output=True, text=True)
     assert checked.returncode == 0, checked.stderr
     return str(target)
+
+
+@pytest.fixture(scope="session")
+def termtex_helper(tmp_path_factory):
+    if not shutil.which("go"):
+        pytest.skip("Go is required to test the optional termtex backend")
+    target = tmp_path_factory.mktemp("termtex") / "mtrain-math-termtex"
+    built = subprocess.run(["go", "build", "-o", str(target), "."],
+                           cwd=REPO / "mathrender" / "termtex", capture_output=True, text=True)
+    assert built.returncode == 0, built.stderr
+    checked = subprocess.run([str(target), "--check"], capture_output=True, text=True)
+    assert checked.returncode == 0, checked.stderr
+    return str(target)
+
+
+def test_helper_lookup_selects_backend_specific_executables(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", str(tmp_path))
+    for name in ("mtrain-math", "mtrain-mathjax", "mtrain-math-termtex"):
+        path = tmp_path / name
+        path.touch(mode=0o755)
+    assert find_helper() == str(tmp_path / "mtrain-mathjax")
+    assert find_helper(backend="termtex") == str(tmp_path / "mtrain-math-termtex")
+    assert find_helper(str(tmp_path / "mtrain-math"), backend="termtex") == str(tmp_path / "mtrain-math")
+
+
+def test_selected_termtex_backend_renders_and_preserves_unsupported_commands(termtex_helper):
+    term = Terminal(is_tty=True, columns=80, cell_w=10, cell_h=20, protocol="iterm")
+    r, out = renderer("graphical", term, backend="termtex", helper=termtex_helper, color="#202020")
+    try:
+        assert r.mode == "graphical"
+        r.markdown(r"Try $x^2$ and $\foo{x} + \alpha$.")
+        assert out.getvalue().count("1337;File=") == 1
+        assert r"\foo{x} + α" in out.getvalue()
+    finally:
+        r.close()
 
 
 def png_size(b64):

@@ -5,88 +5,61 @@ works offline. Hints, answers and solutions come from the problem files.
 Record a session to track what you solved, how long it took and where you
 needed help.
 
-This checkout is the **`mathjax-renderer`** version. See the installation choices below.
-
-## Choose an installation
-
-There are two versions, on separate branches. Both provide the same practice
-commands and use the same problem-bank format, configuration and session records.
-The difference is how graphical formulas are typeset.
-
-| Branch | Graphical renderer | Requirements for graphical math |
-| --- | --- | --- |
-| [`main`](https://github.com/pbudib/mtrain/tree/main) | termtex, linked into the helper | Make and Go 1.26.5+ to build; no TeX installation |
-| [`mathjax-renderer`](https://github.com/pbudib/mtrain/tree/mathjax-renderer) | MathJax + resvg | Node.js 22+, npm and Make |
-
-The MathJax helper typesets formulas and rasterizes them as transparent PNGs
-in one persistent process. npm installs the engine, fonts and rasterizer
-locally so the helper can run offline. Both versions support text mode
-without the graphical helper.
+## Install
 
 On macOS or Linux, install Git and
-[uv](https://docs.astral.sh/uv/getting-started/installation/), then choose one
-of the commands below. uv downloads Python 3.12 if needed. Both versions work
-in text mode without Node.js, Go or TeX; the graphical helper is optional.
-
-### Option 1: termtex
+[uv](https://docs.astral.sh/uv/getting-started/installation/), then run:
 
 ```sh
-git clone --branch main https://github.com/pbudib/mtrain.git
+git clone https://github.com/pbudib/mtrain.git
 cd mtrain
 uv tool install --python 3.12 .
 ```
 
-### Option 2: MathJax
+mtrain can display formulas as Unicode text with this installation alone.
 
-```sh
-git clone --branch mathjax-renderer https://github.com/pbudib/mtrain.git
-cd mtrain
-uv tool install --python 3.12 .
+### Graphical math (optional)
+
+Graphical math works in iTerm2, kitty, Ghostty and WezTerm. Both renderers run
+offline once installed. They use the same problem bank, configuration file
+and session records.
+
+| Renderer | Install | Requirements |
+| --- | --- | --- |
+| MathJax + resvg (default) | `make helper` | Node.js 22+, npm and Make |
+| termtex | `make helper-termtex` | Go 1.26.5+ and Make to build |
+
+To use termtex, build its helper and set this in your existing `[render]`
+section (run `mtrain config --edit` to edit the file):
+
+```toml
+[render]
+backend = "termtex"
 ```
 
-These are alternative installations of the same `mtrain` command. If you
-already have one installed, use the switching instructions below.
+Set `backend = "mathjax"` to switch back. Both helpers can be installed
+together. Their default paths are `~/.local/bin/mtrain-mathjax` and
+`~/.local/bin/mtrain-math-termtex`. Use `render.helper` to override the path
+for the selected renderer. Set `mode = "text"` to use Unicode text all the time.
 
-### Typeset math (optional)
+Run `mtrain doctor` to see the active backend and preview formulas. Adjust
+`render.scale` or `render.baseline` if size or alignment is off.
 
-Graphical math works in iTerm2, kitty, Ghostty and WezTerm. Install the build
-requirements listed for your chosen branch above.
+### Upgrade an existing installation
 
-For **either branch**, build its helper from the checkout:
-
-```sh
-make helper
-mtrain doctor
-```
-
-The default helper location is `~/.local/bin/mtrain-math`. On `mathjax-renderer`,
-installation also checks the complete MathJax-to-PNG pipeline. `mtrain doctor`
-previews formulas and reports the render mode. Adjust `render.scale` or
-`render.baseline` if size or alignment is off.
-
-### Switch an existing installation
-
-From your existing checkout, choose the branch and install both matching parts:
+If you installed from `mathjax-renderer` or from the older termtex version of
+`main`, update your checkout and reinstall the command:
 
 ```sh
 git fetch origin
-git switch mathjax-renderer              # Or: git switch main
+git switch main
+git merge --ff-only origin/main
 uv tool install --force --python 3.12 .
-make helper
-mtrain doctor
 ```
 
-If you previously checked out `latex-renderer`, run `git fetch origin` and
-`git switch mathjax-renderer`, then reinstall the app and helper as above.
-
-Install the selected branch's graphical requirements first. If you only use
-text mode, skip `make helper` and set `mode = "text"` under `[render]` in your
-configuration. Switching branches alone does not replace an installed app or
-helper. If you configured `render.helper` explicitly, update that binary or
-point the setting at the newly built helper.
-
-Both versions use the same configuration and records paths; switching does
-not require moving your bank or migrating your practice history.
+Run `make helper` or `make helper-termtex` as above for graphical math.
+If you previously set `render.helper` explicitly, clear it to use the new helper
+names or update the path and set the matching backend.
 
 ## Try it
 
@@ -204,7 +177,7 @@ dependencies and test both terminal protocols and the full sample bank.
 
 ## License
 
-mtrain and its MathJax helper are licensed under the [Apache License 2.0](LICENSE).
+mtrain and its renderer helpers are licensed under the [Apache License 2.0](LICENSE).
 
 Imported questions, PDFs and independently written problem banks keep their
 own terms. PyYAML uses the [MIT license](https://pyyaml.org/wiki/PyYAML).

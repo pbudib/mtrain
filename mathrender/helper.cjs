@@ -85,7 +85,7 @@ async function renderer() {
 async function main() {
   const option = process.argv[2];
   if (option === '--version' || option === '-v') {
-    console.log('mtrain-math 4 (MathJax + resvg)');
+    console.log('mtrain-mathjax 4 (MathJax + resvg)');
     return;
   }
   const render = await renderer();
@@ -94,7 +94,7 @@ async function main() {
     console.log('MathJax + resvg ready');
     return;
   }
-  if (option) throw Error('usage: mtrain-math [--version | --check]');
+  if (option) throw Error('usage: mtrain-mathjax [--version | --check]');
   for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
     if (!line.trim()) continue;
     try {

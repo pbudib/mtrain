@@ -2,13 +2,13 @@
 
 Three ways to show a formula, tried in this order when the mode allows:
 
-  graphical  typeset by MathJax (through the mtrain-math helper) and shown as
+  graphical  typeset by MathJax or termtex and shown as
              an inline image, via iTerm2's image protocol or kitty's;
   text       a Unicode approximation (x² + y²);
   raw        the LaTeX source.
 
-A formula that is structurally damaged is shown as source; one that MathJax
-cannot typeset is shown as Unicode text. Nothing here raises:
+A formula that is structurally damaged is shown as source; one that the
+selected backend cannot typeset is shown as Unicode text. Nothing here raises:
 a failure anywhere degrades to the next way of showing the formula.
 
 Problems use the terminal's normal scrolling buffer, including graphical math.
@@ -138,17 +138,24 @@ def terminal_foreground() -> str | None:
 
 # -- the typesetting helper -------------------------------------------------
 
-def find_helper(configured: str = "") -> str | None:
+HELPER_NAMES = {"mathjax": "mtrain-mathjax", "termtex": "mtrain-math-termtex"}
+
+
+def find_helper(configured: str = "", backend: str = "mathjax") -> str | None:
     if configured:
-        path = Path(configured).expanduser()
+        path = Path(configured).expanduser().absolute()
         return str(path) if path.is_file() else None
-    found = shutil.which("mtrain-math")
+    name = HELPER_NAMES[backend]
+    found = shutil.which(name)
     if found:
         return found
-    for candidate in (Path(sys.executable).parent / "mtrain-math",
-                      Path.home() / ".local" / "bin" / "mtrain-math",
-                      Path.home() / "go" / "bin" / "mtrain-math"):
-        if candidate.is_file():
+    local = Path.home() / ".local"
+    candidates = [Path(sys.executable).parent / name, local / "bin" / name]
+    if backend == "mathjax":
+        # The original MathJax branch installed this same script under libexec.
+        candidates.append(local / "libexec" / "mtrain-mathjax" / "helper.cjs")
+    for candidate in candidates:
+        if candidate.is_file() and os.access(candidate, os.X_OK):
             return str(candidate)
     return None
 
@@ -236,6 +243,10 @@ class Renderer:
         self.problem_dir: Path | None = None
         self.helper: MathHelper | None = None
         self.notice: str | None = None       # why graphics are off, when they were asked for
+        self.backend = r["backend"]
+        if self.backend not in HELPER_NAMES:
+            self.notice = f"unknown render.backend {self.backend!r}; using MathJax"
+            self.backend = "mathjax"
         self.mode = self._resolve_mode(r["mode"], r["helper"])
         self.refresh_theme()
 
@@ -255,11 +266,11 @@ class Renderer:
         elif not (self.term.cell_w and self.term.cell_h):
             reason = "the terminal does not report its cell size"
         else:
-            path = find_helper(helper_setting)
+            path = find_helper(helper_setting, self.backend)
             if path:
                 self.helper = MathHelper(path)
                 return "graphical"
-            reason = "the mtrain-math helper is not installed (see README)"
+            reason = f"the {HELPER_NAMES[self.backend]} helper is not installed (see README)"
         if wanted == "graphical":
             self.notice = f"graphical math unavailable: {reason}; using text"
         return "text"
@@ -331,7 +342,8 @@ class Renderer:
             display = kind == "display"
             if self.mode == "raw" or tex.check_math(src):
                 items[i] = self._raw_item(src, display)
-            elif self.mode == "graphical" and (display or self.inline == "image"):
+            elif (self.mode == "graphical" and (display or self.inline == "image")
+                  and (self.backend != "termtex" or not tex.unsupported_by_termtex(src))):
                 resp, = self.helper.render([self._math_request(src, display, avail)])
                 if resp.get("needs_display"):
                     # Keep punctuation with the equation when it moves out of a sentence.

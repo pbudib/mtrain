@@ -46,11 +46,12 @@ DEFAULTS: dict = {
     },
     "render": {
         "mode": "auto",        # auto | graphical | text | raw
+        "backend": "mathjax",  # mathjax | termtex
         "scale": 1.0,          # size of typeset mathematics relative to the terminal font
         "color": "auto",       # auto = the terminal's own foreground; or "#rrggbb"
         "inline": "image",     # image | text: how inline math is shown in graphical mode
         "baseline": 0.78,      # text baseline, as a fraction of the cell height from the top
-        "helper": "",          # path to mtrain-math; empty = look on PATH
+        "helper": "",          # override the selected backend's helper path
     },
     "ui": {
         "editor": "",          # empty = $VISUAL, $EDITOR, then vi
