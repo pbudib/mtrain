@@ -11,8 +11,7 @@ A formula that is structurally damaged is shown as source; one that uses a
 command termtex does not know is shown as Unicode text. Nothing here raises:
 a failure anywhere degrades to the next way of showing the formula.
 
-Output is plain scrolling text. The screen is never cleared or redrawn, which
-keeps terminal graphics intact and leaves everything in the scrollback.
+Problems use the terminal's normal scrolling buffer, including graphical math.
 """
 from __future__ import annotations
 
@@ -288,6 +287,15 @@ class Renderer:
 
     def write(self, text: str = "") -> None:
         self.out.write(text + "\n")
+
+    def new_page(self) -> bool:
+        """Scroll the current page into history and start at the top of the terminal."""
+        if not self.term.is_tty or os.environ.get("TERM") == "dumb":
+            return False
+        # Line feeds scroll images with their text. Recheck the height after a resize.
+        rows = shutil.get_terminal_size((80, 24)).lines
+        self.out.write("\n" * rows + "\x1b[H\x1b[J")
+        return True
 
     def rule(self, width: int | None = None) -> None:
         self.write(self.style("─" * (width or self.width), "dim"))

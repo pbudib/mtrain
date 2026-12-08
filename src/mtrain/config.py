@@ -56,6 +56,7 @@ DEFAULTS: dict = {
         "editor": "",          # empty = $VISUAL, $EDITOR, then vi
         "timer": "live",       # live | static | off
         "color": True,
+        "clear_between_questions": True,
         "width": 88,           # widest text column
     },
 }

@@ -490,10 +490,13 @@ class Session:
         if not self.submitted:
             self.active.start()
         self._last_checkpoint = self.clock()
+        # Practice, review and exams print their setup just before the first problem.
+        fresh_page = self.view or self.mode == "random"
         try:
             while not self.submitted and self.more_to_come():
                 st = self.state_at(self.pos)
-                action = self.present(st)
+                action = self.present(st, fresh_page=fresh_page)
+                fresh_page = True
                 if action == "quit":
                     break
                 if action == "prev":
@@ -502,9 +505,6 @@ class Session:
                     self.pos = action
                 else:
                     self.pos += 1
-                    if self.exam and self.pos >= len(self.queue):
-                        self.say("That was the last question. q submits; v goes back.")
-                        self.pos = len(self.queue) - 1
                 self.persist()
             self.finish()
         except (Interrupted, KeyboardInterrupt):
@@ -523,14 +523,28 @@ class Session:
                          f"`mtrain resume` continues it.")
         return 130
 
-    def present(self, st: AttemptState):
+    def present(self, st: AttemptState, *, fresh_page: bool):
         p = st.problem
-        r = self.r
         st.visits += 1
         if not self.view and (not self.exam or st.visits == 1):
             self.store.record_view(p.id)
         self.clear_prompt()
-        r.write()
+        if not (fresh_page and self.app.cfg.get("ui", "clear_between_questions")
+                and self.keys.interactive and self.r.new_page()):
+            self.r.write()
+        self.draw_question(st)
+        if st.assessed or st.solution_revealed or self.submitted:
+            st.review.start()
+        else:
+            st.solve.start()
+        try:
+            return self.interact(st)
+        finally:
+            st.solve.stop()
+            st.review.stop()
+
+    def draw_question(self, st: AttemptState) -> None:
+        p = st.problem
         position = f"Problem {st.seq + 1}"
         if self.target():
             position += f" of {self.target()}"
@@ -545,17 +559,8 @@ class Session:
             extra += " · " + availability(p)
         print_header(self.app, p, extra)
         print_statement(self.app, p)
-        r.rule()
+        self.r.rule()
         self.command_bar(st)
-        if st.assessed or st.solution_revealed or self.submitted:
-            st.review.start()
-        else:
-            st.solve.start()
-        try:
-            return self.interact(st)
-        finally:
-            st.solve.stop()
-            st.review.stop()
 
     def command_bar(self, st: AttemptState) -> None:
         p = st.problem
@@ -614,6 +619,7 @@ class Session:
         if self.can_skip:
             entries.append(("k", "skip"))
         entries += [("v", f"previous {item} (also ←)"), ("n", f"next {item} (also Enter, →)")]
+        entries.append(("Ctrl+L", f"show the current {item} on a fresh screen"))
         if self.exam:
             entries.append(("g", "go to question number"))
         if self.show_timer:
@@ -641,6 +647,8 @@ class Session:
             key = self.wait_key(st)
             if key in ("?",):
                 self.help()
+            elif key == "\x0c" and self.keys.interactive and self.r.new_page():
+                self.draw_question(st)
             elif key == "a":
                 if self.view and not p.auto_checkable:
                     self.say(self.r.style("Nothing is assessed while browsing; r shows the "
@@ -720,6 +728,9 @@ class Session:
                 if self.view and self.pos >= len(self.queue) - 1:
                     self.say(self.r.style("That was the last one; q goes back.", "dim"))
                     continue
+                if self.exam and self.pos == len(self.queue) - 1:
+                    self.say("That was the last question. q submits; v goes back.")
+                    continue
                 self.persist(st, final=True)
                 return "next"
             elif key in ("v", "left"):
@@ -732,7 +743,7 @@ class Session:
             elif key == "g" and self.exam:
                 self.clear_prompt()
                 text = self.keys.line(f"Go to question (1–{len(self.queue)}): ")
-                if text.isdigit() and 1 <= int(text) <= len(self.queue):
+                if text.isdigit() and 1 <= int(text) <= len(self.queue) and int(text) - 1 != self.pos:
                     self.persist(st)
                     return int(text) - 1
             elif key in ("q", "eof"):

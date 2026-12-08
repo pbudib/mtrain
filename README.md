@@ -47,6 +47,10 @@ search result by number to open it, then move through the list with `n` and `v`.
 From the command line, use `mtrain list`, `mtrain search "uniform convergence"`
 or `mtrain show <id>`.
 
+Moving between questions starts a fresh terminal screen. Scroll up to revisit
+earlier work, or press Ctrl+L to bring the current question back to the top.
+For continuous output, set `clear_between_questions = false` under `[ui]`.
+
 Press `r` for the answer or `s` for the solution during practice.
 Opening the solution switches the timer from solving to
 reading. In an exam, hints and solutions stay hidden until you submit with `q`.

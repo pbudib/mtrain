@@ -27,4 +27,5 @@ helper = ""                 # path to mtrain-math; empty = found on PATH
 editor = ""                 # empty = $VISUAL, then $EDITOR, then vi
 timer = "live"              # live | static | off  (recorded and timed sessions)
 color = true
+clear_between_questions = true  # start a fresh screen when moving between questions
 width = 88                  # widest text column

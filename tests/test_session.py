@@ -17,6 +17,35 @@ def attempts(app):
     return {a["problem_id"]: a for a in app.store.attempts()}
 
 
+def test_turning_pages_and_refocusing_the_statement(make_app, clock, monkeypatch):
+    app = make_app(["h", clock.advance(7), "\x0c", "k", "v", "q"])
+    app.keys.interactive = app.renderer.term.is_tty = True
+    monkeypatch.setenv("TERM", "xterm")
+    monkeypatch.setenv("LINES", "24")
+    session, _ = run(app, "practice", ["syn-uniform", "syn-parts"], record=True)
+    pages = output(app).split("\n" * 24 + "\x1b[H\x1b[J")
+    assert len(pages) == 4
+    assert "Problem 1" in pages[0] and "Hint 1 of 2" in pages[0]
+    assert "Problem 1" in pages[1] and "Hint 1 of 2" not in pages[1]
+    assert "Problem 2" in pages[2] and "Problem 1" in pages[3]
+    first = session.states[0]
+    assert first.visits == 2 and first.hints_used == 1 and first.solve.elapsed == 7
+
+
+@pytest.mark.parametrize("interactive,tty,term,auto,breaks", [
+    (False, True, "xterm", True, 0), (True, False, "xterm", True, 0),
+    (True, True, "dumb", True, 0), (True, True, "xterm", False, 1),
+])
+def test_page_breaks_require_an_interactive_terminal(make_app, monkeypatch,
+                                                      interactive, tty, term, auto, breaks):
+    app = make_app(["n", "\x0c", "q"])
+    app.keys.interactive, app.renderer.term.is_tty = interactive, tty
+    app.cfg.values["ui"]["clear_between_questions"] = auto
+    monkeypatch.setenv("TERM", term)
+    run(app, "view", ["syn-uniform", "syn-parts"])
+    assert output(app).count("\x1b[H") == breaks
+
+
 # -- assessment helpers -----------------------------------------------------
 
 def test_choice_parsing(make_app):
