@@ -7,8 +7,8 @@ build/
 dist/
 .pytest_cache/
 
-# Go helper build output
-/mathrender/mtrain-math
+# MathJax helper dependencies
+/mathrender/node_modules/
 /bin/
 
 # Personal data and local configuration: never commit

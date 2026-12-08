@@ -97,14 +97,10 @@ def test_rendering_never_raises():
 
 
 @pytest.fixture(scope="session")
-def helper_path(tmp_path_factory):
-    for tool in ("go", "latex", "dvipng"):
-        if not shutil.which(tool):
-            pytest.skip(f"{tool} is not installed; graphical integration tests need Go, latex and dvipng")
-    target = tmp_path_factory.mktemp("helper") / "mtrain-math"
-    built = subprocess.run(["go", "build", "-o", str(target), "."], cwd=REPO / "mathrender",
-                           capture_output=True, text=True)
-    assert built.returncode == 0, built.stderr
+def helper_path():
+    if not shutil.which("node"):
+        pytest.skip("Node.js is required for graphical integration tests")
+    target = REPO / "mathrender" / "helper.cjs"
     checked = subprocess.run([str(target), "--check"], capture_output=True, text=True)
     assert checked.returncode == 0, checked.stderr
     return str(target)
@@ -143,14 +139,15 @@ def test_latex_commands_errors_and_recovery(helper_path):
     base = {"cw": 10, "ch": 20, "em": 20.0, "color": "#123456", "max_cols": 60,
             "display": True}
     try:
-        for src in (r"\newcommand{\myop}{\operatorname{rank}}\myop(A)",
+        for src in ("ℝ", "α", "≤", r"\mathscr{F}", r"\overparen{AB}",
+                    r"\newcommand{\myop}{\operatorname{rank}}\myop(A)",
                     r"\xrightarrow[n\to\infty]{\text{convergência}}",
                     r"\begin{aligned} a &= b+c \\ &= d \end{aligned}",
                     r"\begin{align*} a &= b+c \\ &= d \end{align*}",
                     r"x^2 % trailing comment"):
             result, = helper.render([{**base, "tex": src}])
             assert result["ok"], (src, result)
-        for src in (r"\foo{x}", r"\frac{1}{", r"\input{/etc/passwd}"):
+        for src in (r"\myop{x}", r"\foo{x}", r"\frac{1}{", r"\input{/etc/passwd}"):
             result, = helper.render([{**base, "tex": src}])
             assert not result["ok"] and result["error"], (src, result)
         result, = helper.render([{**base, "tex": "y^2"}])

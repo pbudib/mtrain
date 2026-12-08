@@ -795,9 +795,7 @@ def cmd_doctor(app: App, args) -> int:
     print(f"tty             {t.is_tty}; {t.columns} columns; cell {t.cell_w}×{t.cell_h} px"
           + ("; inside tmux/screen" if t.multiplexed else ""))
     print(f"image protocol  {t.protocol or 'none detected'}")
-    print(f"math helper     {helper or 'not found — run `make helper` (needs Go)'}")
-    for tool in ("latex", "dvipng"):
-        print(f"{tool:<16}{shutil.which(tool) or 'not found — install TeX Live/MacTeX (see README)'}")
+    print(f"math helper     {helper or 'not found — run `make helper` (needs Node.js and npm)'}")
     if helper:
         try:
             check = subprocess.run([helper, "--check"], capture_output=True, text=True, timeout=10)

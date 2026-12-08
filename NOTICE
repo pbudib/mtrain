@@ -1,8 +1,9 @@
 mtrain
 
-The optional graphical helper invokes the user's installed latex and dvipng
-programs. TeX distributions, LaTeX packages, fonts and dvipng retain their
-respective licenses and are not bundled with mtrain.
+The optional helper uses MathJax and its New Computer Modern font package
+(@mathjax/mathjax-newcm-font), and @resvg/resvg-js for PNG rendering.
+npm installs the upstream packages with their respective license notices.
 
-LaTeX: https://www.latex-project.org/
-dvipng: https://ctan.org/pkg/dvipng
+MathJax: https://github.com/mathjax/MathJax
+New Computer Modern: https://github.com/mathjax/MathJax-newcm-font
+resvg-js: https://github.com/thx/resvg-js

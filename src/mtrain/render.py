@@ -2,13 +2,13 @@
 
 Three ways to show a formula, tried in this order when the mode allows:
 
-  graphical  typeset by LaTeX (through the mtrain-math helper) and shown as
+  graphical  typeset by MathJax (through the mtrain-math helper) and shown as
              an inline image, via iTerm2's image protocol or kitty's;
   text       a Unicode approximation (x² + y²);
   raw        the LaTeX source.
 
-A formula that is structurally damaged is shown as source; one that LaTeX
-cannot compile is shown as Unicode text. Nothing here raises:
+A formula that is structurally damaged is shown as source; one that MathJax
+cannot typeset is shown as Unicode text. Nothing here raises:
 a failure anywhere degrades to the next way of showing the formula.
 
 Problems use the terminal's normal scrolling buffer, including graphical math.

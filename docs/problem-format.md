@@ -109,11 +109,11 @@ fitting it into one terminal row would make it too small to read.
 
 The validator reports unbalanced delimiters, braces and `\left`/`\right`, and
 `\begin`/`\end` mismatches: as errors for a problem marked `ok`, as warnings
-otherwise. On the [`latex-renderer` branch](https://github.com/pbudib/mtrain/tree/latex-renderer),
-graphical math uses LaTeX with `amsmath` and `amssymb`, including
-matrices, cases and aligned equations. A formula LaTeX cannot compile (for
-example, an undefined command or an unavailable package) is shown as Unicode
-text instead of an image. No command allowlist is imposed. `mtrain show <id>`
+otherwise. On the [`mathjax-renderer` branch](https://github.com/pbudib/mtrain/tree/mathjax-renderer),
+graphical math uses MathJax TeX notation, including
+matrices, cases and aligned equations. A formula MathJax cannot typeset (for
+example, one containing an undefined command) is shown as Unicode
+text instead of an image. `mtrain show <id>`
 is the quick way to look at the result. The
 [`main` branch](https://github.com/pbudib/mtrain/tree/main) uses termtex and its
 supported-command list instead. Installation and switching instructions are
