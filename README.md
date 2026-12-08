@@ -5,19 +5,101 @@ works offline. Hints, answers and solutions come from the problem files.
 Record a session to track what you solved, how long it took and where you
 needed help.
 
-## Install and try it
+This checkout is the **`main`** version. See the installation choices below.
 
-On macOS or Linux, you'll need Git and [uv](https://docs.astral.sh/uv/getting-started/installation/).
-Clone the repository and install the `mtrain` command. uv downloads Python 3.12
-if needed.
+## Choose an installation
+
+There are two versions, on separate branches. Both provide the same practice
+commands and use the same problem-bank format, configuration and session records.
+The difference is how graphical formulas are typeset.
+
+| Branch | Graphical renderer | Requirements for graphical math |
+| --- | --- | --- |
+| [`main`](https://github.com/pbudib/mtrain/tree/main) | termtex, linked into the helper | Make and Go 1.26.5+ to build; no TeX installation |
+| [`latex-renderer`](https://github.com/pbudib/mtrain/tree/latex-renderer) | System LaTeX + dvipng; no termtex dependency | Make and Go 1.22+ to build, plus TeX Live/MacTeX with latex and dvipng |
+
+The termtex version has lower rendering overhead. The LaTeX version supports
+LaTeX with `amsmath` and `amssymb`, including custom macros; uncached formulas
+require a LaTeX compilation. Both cache rendered formulas during a session and
+fall back to Unicode text when a formula cannot be rendered graphically.
+
+On macOS or Linux, install Git and
+[uv](https://docs.astral.sh/uv/getting-started/installation/), then choose one
+of the commands below. uv downloads Python 3.12 if needed. Both versions work
+in text mode without Go or TeX; the graphical helper is optional.
+
+### Option 1: termtex
 
 ```sh
-git clone https://github.com/pbudib/mtrain.git
+git clone --branch main https://github.com/pbudib/mtrain.git
 cd mtrain
 uv tool install --python 3.12 .
 ```
 
-Then run `mtrain`. The first time, it offers a sample bank of 100 problems in
+### Option 2: LaTeX
+
+```sh
+git clone --branch latex-renderer https://github.com/pbudib/mtrain.git
+cd mtrain
+uv tool install --python 3.12 .
+```
+
+These are alternative installations of the same `mtrain` command. If you
+already have one installed, use the switching instructions below.
+
+### Typeset math (optional)
+
+Graphical math works in iTerm2, kitty, Ghostty and WezTerm. Install the build
+requirements listed for your chosen branch above.
+
+For **`latex-renderer`**, also install a TeX Live or MacTeX distribution providing
+`latex` and `dvipng`, with the `amsmath`, `amssymb`, `fontenc` and `preview`
+LaTeX packages. On Debian/Ubuntu:
+
+```sh
+sudo apt install dvipng texlive-latex-extra texlive-fonts-recommended
+```
+
+On macOS, [MacTeX](https://tug.org/mactex/) includes these components; make sure
+`/Library/TeX/texbin` is on your PATH. The LaTeX helper has no third-party Go
+dependencies and works offline once TeX is installed.
+
+For **either branch**, build its helper from the checkout:
+
+```sh
+make helper
+mtrain doctor
+```
+
+The default helper location is `~/.local/bin/mtrain-math`. On `latex-renderer`,
+installation also checks the complete LaTeX-to-image pipeline. `mtrain doctor`
+previews formulas and reports the render mode. Adjust `render.scale` or
+`render.baseline` if size or alignment is off.
+
+### Switch an existing installation
+
+From your existing checkout, choose the branch and install both matching parts:
+
+```sh
+git fetch origin
+git switch latex-renderer              # Or: git switch main
+uv tool install --force --python 3.12 .
+make helper
+mtrain doctor
+```
+
+Install the selected branch's graphical requirements first. If you only use
+text mode, skip `make helper` and set `mode = "text"` under `[render]` in your
+configuration. Switching branches alone does not replace an installed app or
+helper. If you configured `render.helper` explicitly, update that binary or
+point the setting at the newly built helper.
+
+Both versions use the same configuration and records paths; switching does
+not require moving your bank or migrating your practice history.
+
+## Try it
+
+Run `mtrain`. The first time, it offers a sample bank of 100 problems in
 calculus, linear algebra, analysis and algebra: press **s** to use it. The menu
 should then show **100 problems ready**. Press **3** to try a random problem or
 **1** to start a practice session, and **?** to see what each entry does.
@@ -109,12 +191,6 @@ mtrain export --format csv -o attempts.csv
 
 To restore a backup, quit mtrain and copy it over the active database. Back up
 your Markdown bank separately.
-
-Formulas display as Unicode text. For typeset formulas in iTerm2, kitty,
-Ghostty or WezTerm, open a terminal in the mtrain folder and build the optional helper with
-`make helper` (requires Make and a Go 1.26.5+ toolchain).
-Run `mtrain doctor` in your terminal to preview formulas and check the render mode.
-Adjust `render.scale` or `render.baseline` if the size or alignment is off.
 
 ## Development
 

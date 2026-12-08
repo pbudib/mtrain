@@ -109,9 +109,14 @@ fitting it into one terminal row would make it too small to read.
 
 The validator reports unbalanced delimiters, braces and `\left`/`\right`, and
 `\begin`/`\end` mismatches: as errors for a problem marked `ok`, as warnings
-otherwise. A formula using a command termtex does not know is still valid; it
+otherwise. On the [`main` branch](https://github.com/pbudib/mtrain/tree/main),
+a formula using a command termtex does not know is still valid; it
 is shown as Unicode text instead of an image. `mtrain show <id>` is the quick
-way to look at the result.
+way to look at the result. The
+[`latex-renderer` branch](https://github.com/pbudib/mtrain/tree/latex-renderer)
+uses system LaTeX with `amsmath` and `amssymb` instead, falling back to text
+when compilation fails. Installation and switching instructions are in the
+[README](../README.md#choose-an-installation).
 
 ## Figures
 
