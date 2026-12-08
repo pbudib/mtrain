@@ -16,8 +16,8 @@ On macOS or Linux, install Git and
 [uv](https://docs.astral.sh/uv/getting-started/installation/), then run:
 
 ```sh
-git clone https://github.com/pbudib/mtrain.git
-cd mtrain
+git clone https://github.com/pbudib/mtrain-public.git
+cd mtrain-public
 uv tool install --python 3.12 .
 ```
 
