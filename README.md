@@ -125,6 +125,11 @@ use **←/→** or **k/j** to move between questions and **Esc** to return to th
 From the command line, use `mtrain list`, `mtrain search "uniform convergence"`
 or `mtrain show <id>`.
 
+The topic pickers in Browse and Practice start with subtopics folded. Use
+**→/l** to expand a branch and **←/h** to fold it or move to its parent.
+**Space** toggles the branch, **Enter** picks the highlighted topic and all
+its descendants, and **Esc** leaves the picker.
+
 Moving between questions starts a fresh terminal screen. Scroll up to revisit
 earlier work, or press Ctrl+L to bring the current question back to the top.
 For continuous output, set `clear_between_questions = false` under `[ui]`.

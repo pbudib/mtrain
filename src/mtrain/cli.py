@@ -20,7 +20,7 @@ from .config import format_duration, parse_duration
 from .render import Renderer, find_helper
 from .session import Session, monotonic, show_problem
 from .store import OUTCOMES, Store
-from .ui import Keys, has_live_menu, select_menu
+from .ui import Keys, TopicMenu, has_live_menu, select_menu
 
 
 class App:
@@ -343,14 +343,18 @@ def cmd_resume(app: App, args) -> int:
 
 # -- browsing ---------------------------------------------------------------
 
-def topic_table(app: App, flt: Filter, empty: bool = False) -> list[tuple]:
+def topic_table(app: App, flt: Filter, empty: bool = False, *, ancestors: bool = False) -> list[tuple]:
     """(topic, ready, all, outside topics.yaml) for each topic, in the
     hierarchy's order; a parent's counts include its subtopics."""
     everything = Filter(**{**flt.__dict__, "include_unreviewed": True})
     total = bankmod.select(app.bank, everything)
     topics = app.bank.topics
     listed = list(topics.titles)
-    extra = sorted({t for p in total for t in p.topic_list} - set(listed))
+    tags = {t for p in total for t in p.topic_list}
+    if ancestors:
+        tags = {".".join(topic.split(".")[:depth]) for topic in tags
+                for depth in range(1, topic.count(".") + 2)}
+    extra = sorted(tags - set(listed))
     rows = []
     for topic in listed + extra:
         members = [p for p in total if any(topics.covers(topic, t) for t in p.topic_list)]
@@ -966,22 +970,17 @@ def ask_topics(app: App) -> list[str]:
     return chosen
 
 
-def topic_entries(app: App, rows: list[tuple]) -> list[tuple]:
-    return [(str(i), "  " * topic.count(".") + app.bank.topics.title(topic),
-             f"{ready} ready · {total} total") for i, (topic, ready, total, _) in enumerate(rows, 1)]
-
-
 def choose_practice_topics(app: App) -> list[str] | None:
-    rows = topic_table(app, Filter())
-    entries = [("a", "All topics"), *topic_entries(app, rows), ("t", "Type one or more topics")]
-    key, _ = select_menu(app.keys, app.renderer, "Practice topics", entries)
-    if key is None:
+    rows = topic_table(app, Filter(), ancestors=True)
+    picker = TopicMenu(rows, app.bank.topics.title)
+    topic = picker.choose(app.keys, app.renderer, practice=True)
+    if topic is None:
         return None
-    if key == "a":
+    if topic == "":
         return []
-    if key == "t":
+    if topic == ":":
         return ask_topics(app)
-    return [rows[int(key) - 1][0]]
+    return [topic]
 
 
 def browse_problem_list(app: App, problems: list, title: str) -> None:
@@ -1070,6 +1069,7 @@ def browse(app: App, parser: argparse.ArgumentParser) -> None:
     redraw = True
     live = has_live_menu(app.keys, r)
     selected = 0
+    topic_picker = None
     entries = [("t", "Topics"), ("a", "All problems"), ("e", "Examinations"),
                ("s", "Sources"), ("f", "Find text"), ("o", "Open a problem by id"),
                ("b" if live else "k", "Bookmarks"), ("q", "Back")]
@@ -1088,17 +1088,22 @@ def browse(app: App, parser: argparse.ArgumentParser) -> None:
         everything = Filter(include_unreviewed=True)
         try:
             if key == "t":
-                rows = topic_table(app, Filter())
-                if live and rows:
-                    text, _ = select_menu(app.keys, r, "Topics", topic_entries(app, rows))
+                if live:
+                    if topic_picker is None:
+                        rows = topic_table(app, Filter(), ancestors=True)
+                        topic_picker = TopicMenu(rows, bank.topics.title)
+                    topic = topic_picker.choose(app.keys, r)
                 else:
+                    rows = topic_table(app, Filter())
                     print_topics(app, rows, numbered=True)
                     text = app.keys.line("Topic number to list its problems (Enter goes back): ")
-                if text and text.isdigit() and 1 <= int(text) <= len(rows):
-                    topic = rows[int(text) - 1][0]
+                    topic = (rows[int(text) - 1][0] if text.isdigit() and
+                             1 <= int(text) <= len(rows) else None)
+                while topic:
                     flt = Filter(topics=[topic], include_unreviewed=True)
                     pick_problems(app, listing_order(bankmod.select(bank, flt)),
                                   bank.topics.path_title(topic))
+                    topic = topic_picker.choose(app.keys, r) if live else None
             elif key == "a":
                 pick_problems(app, listing_order(bankmod.select(bank, everything)),
                               "All problems")

@@ -9,7 +9,7 @@ from conftest import output
 from mtrain import cli, config as configmod
 from mtrain.render import text_width
 from mtrain.session import Session
-from mtrain.ui import Keys, select_menu
+from mtrain.ui import Keys, TopicMenu, select_menu
 
 
 def menu(app, inputs):
@@ -144,6 +144,33 @@ def test_escape_sequences_leave_queued_keys_for_the_next_read():
 
 
 # -- topics -----------------------------------------------------------------
+
+def test_browse_topics_expands_and_returns_to_the_selected_branch(make_app, monkeypatch):
+    monkeypatch.setenv("TERM", "xterm")
+    app = make_app()
+    app.keys.interactive = True
+    app.renderer.term.is_tty = True
+    menu(app, ["5", "t", "l", "j", "enter", "esc", "h", "h", "esc", "esc", "esc"])
+    text = output(app)
+    collapsed, expanded = text.index("▸ Analysis"), text.index("▾ Analysis")
+    assert "├─ Real Analysis" not in text[collapsed:expanded]
+    assert "Analysis / Real Analysis" in text
+    assert text.count("› ├─ Real Analysis") >= 2
+    assert "▸ Analysis" in text[text.index("Analysis / Real Analysis"):]
+
+
+def test_topic_picker_folds_custom_nested_topics_and_counts_problems_once(make_app):
+    app = make_app()
+    app.bank.by_id["syn-uniform"].topics = ["custom.dynamics.flows", "custom.dynamics.maps"]
+    rows = cli.topic_table(app, cli.Filter(), ancestors=True)
+    counts = {topic: (ready, total) for topic, ready, total, _ in rows}
+    assert counts["custom"] == counts["custom.dynamics"] == (1, 1)
+    picker = TopicMenu(rows, app.bank.topics.title)
+    picker.focus = "custom"
+    app.keys.inputs = ["right", "right", " ", "right", "enter"]
+    assert picker.choose(app.keys, app.renderer, practice=True) == "custom.dynamics.flows"
+    assert "└─ ▾ Dynamics" in output(app) and "   ├─ Flows" in output(app)
+
 
 def test_mistyped_topic_gets_a_suggestion(capsys):
     assert cli.main(["list", "--topic", "analisys"]) == 1

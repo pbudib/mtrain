@@ -135,7 +135,8 @@ def fit_line(text: str, width: int) -> str:
 
 def menu_frame(renderer, title: str, subtitle: str, entries: list[tuple], *,
                selected: int, start: int, visible: int, width: int, rules: bool,
-               shortcut_keys: bool, footer: tuple[str, ...]) -> list[str]:
+               shortcut_keys: bool, footer: tuple[str, ...], tree: bool,
+               emphasized: set[str] | None) -> list[str]:
     style = renderer.style
     page = f"{start + 1}–{start + visible} / {len(entries)}" if visible < len(entries) else ""
     detail = "  ·  ".join(part for part in (subtitle, page) if part)
@@ -156,10 +157,11 @@ def menu_frame(renderer, title: str, subtitle: str, entries: list[tuple], *,
     body_width = width - key_width - 4
     for i in range(start, start + visible):
         key, label, *note = entries[i]
+        emphasis = ("bold", "accent") if emphasized and key in emphasized else ()
         mark = "› " if i == selected else "  "
         if body_width < 4:
             row = fit_line(mark + label, width)
-            lines.append(style(row, "bold", "reverse") if i == selected else row)
+            lines.append(style(row, "bold", "reverse") if i == selected else style(row, *emphasis))
             continue
         hint = f"[{key}]" if shortcut_keys else key
         hint = " " * (key_width - text_width(hint)) + hint
@@ -174,14 +176,17 @@ def menu_frame(renderer, title: str, subtitle: str, entries: list[tuple], *,
         if i == selected:
             lines.append(style(mark + label + suffix + padding + "  " + hint, "bold", "reverse"))
         else:
-            lines.append(mark + label + style(suffix, "dim") + padding + "  " + style(hint, "dim"))
+            lines.append(mark + style(label, *emphasis) + style(suffix, "dim") +
+                         padding + "  " + style(hint, "dim"))
 
     if rules:
         lines.append(rule)
-    controls = ("↑↓/jk move", "Enter/l open", "Esc/h back", *footer)
+    controls = (("↑↓/jk move", "←→/hl/Space fold", "Enter choose", "Esc back") if tree else
+                ("↑↓/jk move", "Enter/l open", "Esc/h back"))
+    controls += footer
     guide = "  ·  ".join(controls)
     if text_width(guide) > width:
-        guide = "jk move  l open  h back"
+        guide = "hl fold  ↵ choose  Esc back" if tree else "jk move  l open  h back"
         for hint in footer:
             if text_width(guide) + 2 + text_width(hint) <= width:
                 guide += "  " + hint
@@ -192,7 +197,8 @@ def menu_frame(renderer, title: str, subtitle: str, entries: list[tuple], *,
 def select_menu(keys, renderer, title: str, entries: list[tuple], *,
                 selected: int = 0, subtitle: str = "", shortcut_keys: bool = True,
                 footer: tuple[str, ...] = (),
-                actions: tuple[str, ...] = ()) -> tuple[str | None, int]:
+                actions: tuple[str, ...] = (), tree: bool = False,
+                emphasized: set[str] | None = None) -> tuple[str | None, int]:
     """Draw a temporary menu at the current cursor and erase it on exit."""
     if not entries:
         return None, 0
@@ -223,7 +229,8 @@ def select_menu(keys, renderer, title: str, entries: list[tuple], *,
                 start = min(max(start, selected - visible + 1), selected, len(entries) - visible)
                 lines = menu_frame(renderer, title, subtitle, entries, selected=selected,
                                    start=start, visible=visible, width=width, rules=rules,
-                                   shortcut_keys=shortcut_keys, footer=footer)
+                                   shortcut_keys=shortcut_keys, footer=footer, tree=tree,
+                                   emphasized=emphasized)
                 erase(previous_rows)
                 out.write("\n".join(lines) + "\n")
                 out.flush()
@@ -238,12 +245,12 @@ def select_menu(keys, renderer, title: str, entries: list[tuple], *,
                 continue
             key = "home" if key == "g" else aliases.get(key, key)
             pending_g = False
+            if key in actions:
+                return key, selected
             if key in ("esc", "eof", "left"):
                 return None, selected
             if key in ("enter", "right"):
                 return entries[selected][0], selected
-            if key in actions:
-                return key, selected
             if key in shortcuts:
                 return key, shortcuts[key]
 
@@ -259,6 +266,80 @@ def select_menu(keys, renderer, title: str, entries: list[tuple], *,
         # can draw there, while output already above the menu stays visible.
         erase(previous_rows)
         out.flush()
+
+
+class TopicMenu:
+    """The visible branches and cursor of a topic picker."""
+
+    def __init__(self, rows: list[tuple], title):
+        self.title = title
+        self.counts = {topic: (ready, total) for topic, ready, total, _ in rows}
+        self.children: dict[str, list[str]] = {}
+        for topic in self.counts:
+            self.children.setdefault(topic.rpartition(".")[0], []).append(topic)
+        self.expanded: set[str] = set()
+        self.focus: str | None = None
+
+    def visible_topics(self, parent: str = "", indent: str = ""):
+        siblings = self.children.get(parent, [])
+        for i, topic in enumerate(siblings):
+            last = i == len(siblings) - 1
+            connector = indent + ("└─ " if last else "├─ ") if parent else ""
+            if topic in self.children:
+                marker = "▾ " if topic in self.expanded else "▸ "
+            else:
+                marker = "" if parent else "• "
+            yield topic, connector + marker + self.title(topic)
+            if topic in self.expanded:
+                child_indent = indent + ("   " if last else "│  ") if parent else ""
+                yield from self.visible_topics(topic, child_indent)
+
+    def choose(self, keys, renderer, *, practice: bool = False) -> str | None:
+        """Return a topic id, an empty string for all, or ':' for typed topics."""
+        title = "Practice topics" if practice else "Topics"
+        while True:
+            entries = []
+            topics = {}
+            roots = set()
+            if practice:
+                entries.append(("a", "All topics"))
+                topics["a"] = ""
+            for i, (topic, label) in enumerate(self.visible_topics(), 1):
+                key = str(i)
+                ready, total = self.counts[topic]
+                entries.append((key, label, f"{ready} ready / {total} total"))
+                topics[key] = topic
+                if "." not in topic:
+                    roots.add(key)
+            if practice:
+                entries.append(("t", "Type one or more topics"))
+                topics["t"] = ":"
+            if not entries:
+                renderer.write("No topics in the bank.")
+                return None
+            selected = next((i for i, (key, *_) in enumerate(entries)
+                             if topics[key] == self.focus), 0)
+            action, selected = select_menu(
+                keys, renderer, title, entries, selected=selected, tree=True,
+                actions=("left", "right", " ", "q"), emphasized=roots)
+            self.focus = topic = topics[entries[selected][0]]
+            if action in (None, "q"):
+                return None
+            if action == "right":
+                if topic in self.expanded:
+                    self.focus = self.children[topic][0]
+                elif topic in self.children:
+                    self.expanded.add(topic)
+            elif action == "left":
+                if topic in self.expanded:
+                    self.expanded.remove(topic)
+                elif "." in topic:
+                    self.focus = topic.rpartition(".")[0]
+            elif action == " ":
+                if topic in self.children:
+                    self.expanded.symmetric_difference_update({topic})
+            else:
+                return topics[action]
 
 
 class Scripted:
