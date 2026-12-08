@@ -20,7 +20,7 @@ from .config import format_duration, parse_duration
 from .render import Renderer, find_helper
 from .session import Session, monotonic, show_problem
 from .store import OUTCOMES, Store
-from .ui import Keys
+from .ui import Keys, has_live_menu, select_menu
 
 
 class App:
@@ -278,6 +278,19 @@ def cmd_exams(app: App, args) -> int:
     return 0
 
 
+def choose_exam(app: App, exams: list, prompt: str) -> tuple | None:
+    if exams and has_live_menu(app.keys, app.renderer):
+        entries = [(str(i), members[0].exam_label, f"{len(members)} questions")
+                   for i, (_, members) in enumerate(exams, 1)]
+        text, _ = select_menu(app.keys, app.renderer, "Examinations", entries)
+    else:
+        cmd_exams(app, None)
+        text = app.keys.line(prompt) if exams else None
+    if text and text.isdigit() and 1 <= int(text) <= len(exams):
+        return exams[int(text) - 1]
+    return None
+
+
 def cmd_exam(app: App, args) -> int:
     r = app.renderer
     exams = exam_table(app)
@@ -292,11 +305,10 @@ def cmd_exam(app: App, args) -> int:
                             "`mtrain exam --list` shows them.")
         key, members = hits[0]
     else:
-        cmd_exams(app, args)
-        text = app.keys.line("Examination number (Enter cancels): ")
-        if not text.isdigit() or not 1 <= int(text) <= len(exams):
+        choice = choose_exam(app, exams, "Examination number (Enter cancels): ")
+        if choice is None:
             return 0
-        key, members = exams[int(text) - 1]
+        key, members = choice
     usable = [p for p in members if p.status == "ok" or args.include_unreviewed]
     left_out = len(members) - len(usable)
     if not usable:
@@ -847,6 +859,8 @@ def menu(app: App, parser: argparse.ArgumentParser) -> int:
     if not app.bank.problems and not app.bank.errors and not welcome(app):
         return 0
     redraw = True
+    live = has_live_menu(app.keys, r)
+    selected = 0
     while True:
         bank = app.bank
         unfinished = app.store.active_sessions()
@@ -856,10 +870,7 @@ def menu(app: App, parser: argparse.ArgumentParser) -> int:
                                             Filter(include_unreviewed=True)))
             exams = len(bank.exams())
             recorded = bool(app.store.sessions(limit=1))
-            r.write()
-            r.write(r.style("mtrain", "bold") + r.style(
-                f"   {ready} problems ready · {len(bank.problems)} in the bank", "dim"))
-            r.rule(min(r.width, 44))
+            title = f"mtrain   {ready} problems ready · {len(bank.problems)} in the bank"
             entries = [("1", "Practice"), ("2", "Recorded practice"), ("3", "Random problem"),
                        ("4", "Review", f"{due} due" if due else "nothing due yet"),
                        ("5", "Browse problem bank"),
@@ -868,11 +879,20 @@ def menu(app: App, parser: argparse.ArgumentParser) -> int:
                        ("8", "Add a problem", f"opens {app.cfg.editor}")]
             if unfinished:
                 entries.insert(0, ("r", f"Resume session #{unfinished[0]['id']}"))
-            options(app, entries)
-            r.write()
-            options(app, [("?", "What these do"), ("q", "Quit")])
+            extra = [("?", "What these do"), ("q", "Quit")]
+            if not live:
+                r.write()
+                r.write(r.style("mtrain", "bold") + r.style(title[len("mtrain"):], "dim"))
+                r.rule(min(r.width, 44))
+                options(app, entries)
+                r.write()
+                options(app, extra)
         redraw = True
-        key = app.keys.key()
+        if live:
+            key, selected = select_menu(app.keys, r, title, entries + extra,
+                                        selected=selected)
+        else:
+            key = app.keys.key()
         if key in ("q", "eof", "esc", None):
             return 0
         try:
@@ -880,7 +900,10 @@ def menu(app: App, parser: argparse.ArgumentParser) -> int:
                 Session.resume(app, unfinished[0]).run()
             elif key in ("1", "2"):
                 argv = ["practice"] + (["--record"] if key == "2" else ["--no-record"])
-                for topic in ask_topics(app):
+                topics = choose_practice_topics(app) if live else ask_topics(app)
+                if topics is None:
+                    continue
+                for topic in topics:
                     argv += ["--topic", topic]
                 count = app.keys.line(f"How many problems (Enter for "
                                       f"{app.cfg.get('practice', 'count') or 'no limit'}, "
@@ -943,12 +966,62 @@ def ask_topics(app: App) -> list[str]:
     return chosen
 
 
+def topic_entries(app: App, rows: list[tuple]) -> list[tuple]:
+    return [(str(i), "  " * topic.count(".") + app.bank.topics.title(topic),
+             f"{ready} ready · {total} total") for i, (topic, ready, total, _) in enumerate(rows, 1)]
+
+
+def choose_practice_topics(app: App) -> list[str] | None:
+    rows = topic_table(app, Filter())
+    entries = [("a", "All topics"), *topic_entries(app, rows), ("t", "Type one or more topics")]
+    key, _ = select_menu(app.keys, app.renderer, "Practice topics", entries)
+    if key is None:
+        return None
+    if key == "a":
+        return []
+    if key == "t":
+        return ask_topics(app)
+    return [rows[int(key) - 1][0]]
+
+
+def browse_problem_list(app: App, problems: list, title: str) -> None:
+    ids = [p.id for p in problems]
+    labels = [p.title or tex.plain(p.statement[:200]) for p in problems]
+    selected = 0
+    while True:
+        bookmarks = {row["problem_id"] for row in app.store.bookmarks()}
+        entries = [(str(i), ("★ " if pid in bookmarks else "") + pid, label)
+                   for i, (pid, label) in enumerate(zip(ids, labels), 1)]
+        action, selected = select_menu(app.keys, app.renderer, title, entries, selected=selected,
+                                       shortcut_keys=False, actions=("q", "p", ":", "m", "b"),
+                                       footer=" · : Jump · p Practice")
+        if action in (None, "q"):
+            return
+        if action == "p":
+            shuffled = ids.copy()
+            random.shuffle(shuffled)
+            Session(app, "practice", shuffled, label=title).run()
+            continue
+        if action in ("m", "b"):
+            selected = min(len(ids) - 1, max(0, selected + (PAGE if action == "m" else -PAGE)))
+            continue
+        if action == ":":
+            action = app.keys.line(f"Problem number (1–{len(ids)}): ")
+            if not action.isdigit() or not 1 <= int(action) <= len(ids):
+                continue
+        session = Session(app, "view", ids, pos=int(action) - 1, label=title)
+        session.run()
+        selected = session.pos
+
+
 def pick_problems(app: App, problems: list, title: str) -> None:
-    """A numbered list, a page at a time. A number opens that problem, and
-    n and v then move through the rest of the list; p practises them all."""
+    """Open a problem from a scrollable menu or a numbered list on piped input."""
     r = app.renderer
     if not problems:
         r.write(f"No problems: {title}.")
+        return
+    if has_live_menu(app.keys, r):
+        browse_problem_list(app, problems, title)
         return
     start = 0
 
@@ -994,23 +1067,33 @@ def pick_problems(app: App, problems: list, title: str) -> None:
 def browse(app: App, parser: argparse.ArgumentParser) -> None:
     r = app.renderer
     redraw = True
+    live = has_live_menu(app.keys, r)
+    selected = 0
+    entries = [("t", "Topics"), ("a", "All problems"), ("e", "Examinations"),
+               ("s", "Sources"), ("f", "Find text"), ("o", "Open a problem by id"),
+               ("b" if live else "k", "Bookmarks"), ("q", "Back")]
     while True:
         bank = app.bank
-        if redraw:
-            r.write()
-            r.write(r.style("Browse", "bold") + r.style(f"   {len(bank.problems)} problems", "dim"))
-            options(app, [("t", "Topics"), ("a", "All problems"), ("e", "Examinations"),
-                          ("s", "Sources"), ("f", "Find text"), ("o", "Open a problem by id"),
-                          ("k", "Bookmarks"), ("q", "Back")])
+        if live:
+            key, selected = select_menu(app.keys, r, f"Browse   {len(bank.problems)} problems",
+                                        entries, selected=selected)
+        else:
+            if redraw:
+                r.write()
+                r.write(r.style("Browse", "bold") + r.style(f"   {len(bank.problems)} problems", "dim"))
+                options(app, entries)
+            key = app.keys.key()
         redraw = True
-        key = app.keys.key()
         everything = Filter(include_unreviewed=True)
         try:
             if key == "t":
                 rows = topic_table(app, Filter())
-                print_topics(app, rows, numbered=True)
-                text = app.keys.line("Topic number to list its problems (Enter goes back): ")
-                if text.isdigit() and 1 <= int(text) <= len(rows):
+                if live and rows:
+                    text, _ = select_menu(app.keys, r, "Topics", topic_entries(app, rows))
+                else:
+                    print_topics(app, rows, numbered=True)
+                    text = app.keys.line("Topic number to list its problems (Enter goes back): ")
+                if text and text.isdigit() and 1 <= int(text) <= len(rows):
                     topic = rows[int(text) - 1][0]
                     flt = Filter(topics=[topic], include_unreviewed=True)
                     pick_problems(app, listing_order(bankmod.select(bank, flt)),
@@ -1019,14 +1102,11 @@ def browse(app: App, parser: argparse.ArgumentParser) -> None:
                 pick_problems(app, listing_order(bankmod.select(bank, everything)),
                               "All problems")
             elif key == "e":
-                exams = exam_table(app)
-                cmd_exams(app, None)
-                if exams:
-                    text = app.keys.line("Examination number to see its questions "
-                                         "(Enter goes back): ")
-                    if text.isdigit() and 1 <= int(text) <= len(exams):
-                        members = exams[int(text) - 1][1]
-                        pick_problems(app, members, members[0].exam_label)
+                choice = choose_exam(app, exam_table(app), "Examination number to see its "
+                                     "questions (Enter goes back): ")
+                if choice:
+                    members = choice[1]
+                    pick_problems(app, members, members[0].exam_label)
             elif key == "s":
                 dispatch(app, parser.parse_args(["sources"]))
             elif key == "f":
@@ -1044,7 +1124,7 @@ def browse(app: App, parser: argparse.ArgumentParser) -> None:
                     Session(app, "view", [hits[0].id], label=hits[0].id).run()
                 elif hits:
                     pick_problems(app, listing_order(hits), f"Problem ids containing “{ref}”")
-            elif key == "k":
+            elif key in ("b", "k"):
                 marked = [bank.by_id[row["problem_id"]] for row in app.store.bookmarks()
                           if row["problem_id"] in bank.by_id]
                 if marked:
@@ -1101,12 +1181,20 @@ def welcome(app: App) -> bool:
             "files, one problem each.")
     r.write(f"There are no problems in {app.cfg.bank} yet.")
     r.write()
-    options(app, [("s", "Start with the sample bank",
-                   "100 problems: calculus, linear algebra, analysis, algebra"),
-                  ("f", "Use a folder of problems you already have"),
-                  ("m", "Continue to the menu"), ("q", "Quit")])
+    entries = [("s", "Start with the sample bank",
+                "100 problems: calculus, linear algebra, analysis, algebra"),
+               ("f", "Use a folder of problems you already have"),
+               ("m", "Continue to the menu"), ("q", "Quit")]
+    live = has_live_menu(app.keys, r)
+    selected = 0
+    if not live:
+        options(app, entries)
     while True:
-        key = app.keys.key()
+        if live:
+            key, selected = select_menu(app.keys, r, "Choose a problem bank", entries,
+                                        selected=selected)
+        else:
+            key = app.keys.key()
         if key == "s":
             use_bank(app, sample_bank())
             return True

@@ -1,12 +1,14 @@
 """The menu, browsing, the first-run screen and the keys a session offers."""
 import io
+import os
+import pty
 
 import pytest
 
 from conftest import output
 from mtrain import cli, config as configmod
 from mtrain.session import Session
-from mtrain.ui import Keys
+from mtrain.ui import Keys, select_menu
 
 
 def menu(app, inputs):
@@ -58,6 +60,72 @@ def test_menu_explains_itself_and_ignores_stray_keys(make_app):
     assert text.count("Browse problem bank") == 3      # drawn twice, plus the help; not for z
     assert "Press one of the keys shown" in text
     assert "nothing due yet" in text and "nothing recorded yet" in text
+
+
+def test_arrow_navigation_returns_to_the_current_problem(make_app, monkeypatch):
+    monkeypatch.setenv("TERM", "xterm")
+    app = make_app()
+    app.keys.interactive = True
+    app.renderer.term.is_tty = True
+    menu(app, ["down"] * 4 + ["enter", "down", "enter",  # Browse → All problems
+                            "down", "enter", "right", "esc",  # Open the second, then see the third
+                            "enter", "esc",  # Enter reopens the third
+                            "esc", "esc", "esc"])
+    text = output(app)
+    assert "› 5  Browse problem bank" in text
+    assert "› a  All problems" in text
+    assert "Problem 2 of " in text
+    assert text.count("Problem 3 of ") == 2
+    assert app.store.seen_ids() == set()
+
+
+def test_live_menu_pages_through_long_lists(make_app, monkeypatch):
+    app = make_app(["pagedown", "pagedown", "home", "end", "up", "enter"])
+    monkeypatch.setenv("COLUMNS", "60")
+    monkeypatch.setenv("LINES", "8")
+    entries = [(str(i), f"Choice {i}") for i in range(1, 21)]
+    assert select_menu(app.keys, app.renderer, "Choices", entries) == ("19", 18)
+    assert "Choices  [6–10 of 20]" in output(app)
+    assert "Choices  [16–20 of 20]" in output(app)
+    assert "\x1b[7A\r\x1b[J" in output(app)
+
+
+def test_vi_navigation_replaces_the_menu_when_opening_and_returning(make_app, monkeypatch):
+    monkeypatch.setenv("TERM", "xterm")
+    app = make_app()
+    app.keys.interactive = True
+    app.renderer.term.is_tty = True
+    menu(app, ["j"] * 4 + ["l", "j", "k", "j", "l", "j", "l", "j", "k", "esc",
+                            "h", "h", "h"])
+    text = output(app)
+    # The old frame is erased before the next menu or problem is drawn.
+    assert "Esc/h Back\n\x1b[12A\r\x1b[JBrowse" in text
+    assert "Esc/h Back\n\x1b[10A\r\x1b[JAll problems" in text
+    assert "Problem 3 of " in text
+    assert text.count("Problem 2 of ") == 2
+    assert text.endswith("\x1b[12A\r\x1b[J")
+
+
+def test_vi_list_paging_and_ends(make_app, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "80")
+    monkeypatch.setenv("LINES", "8")
+    app = make_app(["G", "g", "g", "\x06", "\x06", "\x02", "l"])
+    entries = [(str(i), f"Choice {i}") for i in range(1, 21)]
+    assert select_menu(app.keys, app.renderer, "Choices", entries) == ("6", 5)
+    assert "Choices  [16–20 of 20]" in output(app)
+
+
+def test_escape_sequences_leave_queued_keys_for_the_next_read():
+    master, slave = pty.openpty()
+    try:
+        with os.fdopen(slave, "r") as terminal:
+            keys = Keys(terminal)
+            os.write(master, b"\x1b[B\x1b[6~\r")
+            assert keys.key(timeout=1) == "down"
+            assert keys.key(timeout=1) == "pagedown"
+            assert keys.key(timeout=1) == "enter"
+    finally:
+        os.close(master)
 
 
 # -- topics -----------------------------------------------------------------

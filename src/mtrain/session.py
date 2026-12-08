@@ -618,7 +618,10 @@ class Session:
                     ("o", "open the original source"), ("i", f"{item} details and times")]
         if self.can_skip:
             entries.append(("k", "skip"))
-        entries += [("v", f"previous {item} (also ←)"), ("n", f"next {item} (also Enter, →)")]
+        previous = "←, k" if self.view else "←"
+        following = "Enter, →, j" if self.view else "Enter, →"
+        entries += [("v", f"previous {item} (also {previous})"),
+                    ("n", f"next {item} (also {following})")]
         entries.append(("Ctrl+L", f"show the current {item} on a fresh screen"))
         if self.exam:
             entries.append(("g", "go to question number"))
@@ -721,7 +724,7 @@ class Session:
                     st.outcome = "skipped"
                 self.persist(st, final=True)
                 return "next"
-            elif key in ("n", "enter", " ", "right"):
+            elif key in ("n", "enter", " ", "right") or (self.view and key == "j"):
                 if (self.record and not self.exam and not st.assessed):
                     self.say(self.r.style("Not assessed yet — a to assess, k to skip.", "dim"))
                     continue
@@ -733,7 +736,7 @@ class Session:
                     continue
                 self.persist(st, final=True)
                 return "next"
-            elif key in ("v", "left"):
+            elif key in ("v", "left") or (self.view and key == "k"):
                 if self.pos == 0:
                     self.say(self.r.style(f"This is the first {'question' if self.exam else 'problem'}.",
                                           "dim"))
@@ -746,7 +749,7 @@ class Session:
                 if text.isdigit() and 1 <= int(text) <= len(self.queue) and int(text) - 1 != self.pos:
                     self.persist(st)
                     return int(text) - 1
-            elif key in ("q", "eof"):
+            elif key in ("q", "eof") or (key == "esc" and self.view):
                 if self.confirm_end(st):
                     return "quit"
             elif key == "esc":

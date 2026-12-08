@@ -90,10 +90,12 @@ not require moving your bank or migrating your practice history.
 
 ## Try it
 
-Run `mtrain`. The first time, it offers a sample bank of 100 problems in
-calculus, linear algebra, analysis and algebra: press **s** to use it. The menu
-should then show **100 problems ready**. Press **3** to try a random problem or
-**1** to start a practice session, and **?** to see what each entry does.
+Run `mtrain`. Menus replace each other in the same terminal area. Use **↑/↓**
+or **k/j** to move, **Enter** or **l** to open, and **Esc** or **h** to go back
+or exit from the main menu. On the first run,
+choose **Start with the sample bank** to try 100 problems in calculus, linear
+algebra, analysis and algebra. The main menu also shows shortcuts such as **3**
+for a random problem and **?** for help.
 
 If your shell can't find `mtrain` after installation, run `uv tool update-shell`
 and open a new terminal.
@@ -115,8 +117,11 @@ Practice is unrecorded by default. Unrecorded sessions still remember which
 problems you've seen for `--unseen`. Review and exams keep attempt records
 unless you pass `--no-record`. Use `mtrain topics` and `mtrain sources`
 to find filters. A topic includes its subtopics. To browse individual problems,
-choose **Browse problem bank** in the menu: pick a topic, an examination or a
-search result by number to open it, then move through the list with `n` and `v`.
+choose **Browse problem bank** and use the arrow keys to open a topic, an
+examination, or a search result. In long lists, use **Page Up/Page Down** or
+**Ctrl+B/Ctrl+F** to page, **gg/G** or **Home/End** to jump to the top or
+bottom, and **:** to jump to a problem by number. After opening a problem,
+use **←/→** or **k/j** to move between questions and **Esc** to return to the list.
 From the command line, use `mtrain list`, `mtrain search "uniform convergence"`
 or `mtrain show <id>`.
 
