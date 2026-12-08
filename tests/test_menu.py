@@ -7,6 +7,7 @@ import pytest
 
 from conftest import output
 from mtrain import cli, config as configmod
+from mtrain.render import text_width
 from mtrain.session import Session
 from mtrain.ui import Keys, select_menu
 
@@ -72,8 +73,8 @@ def test_arrow_navigation_returns_to_the_current_problem(make_app, monkeypatch):
                             "enter", "esc",  # Enter reopens the third
                             "esc", "esc", "esc"])
     text = output(app)
-    assert "› 5  Browse problem bank" in text
-    assert "› a  All problems" in text
+    assert "› Browse problem bank" in text
+    assert "› All problems" in text
     assert "Problem 2 of " in text
     assert text.count("Problem 3 of ") == 2
     assert app.store.seen_ids() == set()
@@ -85,8 +86,8 @@ def test_live_menu_pages_through_long_lists(make_app, monkeypatch):
     monkeypatch.setenv("LINES", "8")
     entries = [(str(i), f"Choice {i}") for i in range(1, 21)]
     assert select_menu(app.keys, app.renderer, "Choices", entries) == ("19", 18)
-    assert "Choices  [6–10 of 20]" in output(app)
-    assert "Choices  [16–20 of 20]" in output(app)
+    assert "6–10 / 20" in output(app)
+    assert "16–20 / 20" in output(app)
     assert "\x1b[7A\r\x1b[J" in output(app)
 
 
@@ -95,15 +96,16 @@ def test_vi_navigation_replaces_the_menu_when_opening_and_returning(make_app, mo
     app = make_app()
     app.keys.interactive = True
     app.renderer.term.is_tty = True
+    monkeypatch.setenv("LINES", "24")
     menu(app, ["j"] * 4 + ["l", "j", "k", "j", "l", "j", "l", "j", "k", "esc",
                             "h", "h", "h"])
     text = output(app)
     # The old frame is erased before the next menu or problem is drawn.
-    assert "Esc/h Back\n\x1b[12A\r\x1b[JBrowse" in text
-    assert "Esc/h Back\n\x1b[10A\r\x1b[JAll problems" in text
+    assert "Esc/h back\n\x1b[14A\r\x1b[JBrowse" in text
+    assert "Esc/h back\n\x1b[12A\r\x1b[JAll problems" in text
     assert "Problem 3 of " in text
     assert text.count("Problem 2 of ") == 2
-    assert text.endswith("\x1b[12A\r\x1b[J")
+    assert text.endswith("\x1b[14A\r\x1b[J")
 
 
 def test_vi_list_paging_and_ends(make_app, monkeypatch):
@@ -112,7 +114,20 @@ def test_vi_list_paging_and_ends(make_app, monkeypatch):
     app = make_app(["G", "g", "g", "\x06", "\x06", "\x02", "l"])
     entries = [(str(i), f"Choice {i}") for i in range(1, 21)]
     assert select_menu(app.keys, app.renderer, "Choices", entries) == ("6", 5)
-    assert "Choices  [16–20 of 20]" in output(app)
+    assert "16–20 / 20" in output(app)
+
+
+def test_menu_aligns_shortcuts_and_fits_wide_text_in_a_narrow_terminal(make_app, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "30")
+    monkeypatch.setenv("LINES", "12")
+    app = make_app(["enter"])
+    entries = [("a", "Open"), ("10", "線形代数の長い問題について", "algebra")]
+    assert select_menu(app.keys, app.renderer, "Topics", entries) == ("a", 0)
+    frame = output(app).split("\x1b[", 1)[0].splitlines()
+    assert all(text_width(line) <= 29 for line in frame)
+    assert frame[2].startswith("› Open") and frame[2].endswith("[a]")
+    assert frame[3].endswith("[10]") and "…" in frame[3]
+    assert text_width(frame[2]) == text_width(frame[3]) == 29
 
 
 def test_escape_sequences_leave_queued_keys_for_the_next_read():

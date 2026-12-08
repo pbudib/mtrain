@@ -870,7 +870,7 @@ def menu(app: App, parser: argparse.ArgumentParser) -> int:
                                             Filter(include_unreviewed=True)))
             exams = len(bank.exams())
             recorded = bool(app.store.sessions(limit=1))
-            title = f"mtrain   {ready} problems ready · {len(bank.problems)} in the bank"
+            bank_status = f"{ready} problems ready · {len(bank.problems)} in the bank"
             entries = [("1", "Practice"), ("2", "Recorded practice"), ("3", "Random problem"),
                        ("4", "Review", f"{due} due" if due else "nothing due yet"),
                        ("5", "Browse problem bank"),
@@ -882,15 +882,15 @@ def menu(app: App, parser: argparse.ArgumentParser) -> int:
             extra = [("?", "What these do"), ("q", "Quit")]
             if not live:
                 r.write()
-                r.write(r.style("mtrain", "bold") + r.style(title[len("mtrain"):], "dim"))
+                r.write(r.style("mtrain", "bold") + r.style(f"   {bank_status}", "dim"))
                 r.rule(min(r.width, 44))
                 options(app, entries)
                 r.write()
                 options(app, extra)
         redraw = True
         if live:
-            key, selected = select_menu(app.keys, r, title, entries + extra,
-                                        selected=selected)
+            key, selected = select_menu(app.keys, r, "mtrain", entries + extra,
+                                        selected=selected, subtitle=bank_status)
         else:
             key = app.keys.key()
         if key in ("q", "eof", "esc", None):
@@ -986,15 +986,16 @@ def choose_practice_topics(app: App) -> list[str] | None:
 
 def browse_problem_list(app: App, problems: list, title: str) -> None:
     ids = [p.id for p in problems]
-    labels = [p.title or tex.plain(p.statement[:200]) for p in problems]
+    labels = [p.title or tex.plain(p.statement[:200]) or p.id for p in problems]
     selected = 0
     while True:
         bookmarks = {row["problem_id"] for row in app.store.bookmarks()}
-        entries = [(str(i), ("★ " if pid in bookmarks else "") + pid, label)
+        entries = [(str(i), ("★ " if pid in bookmarks else "") + label,
+                    pid if label != pid else "")
                    for i, (pid, label) in enumerate(zip(ids, labels), 1)]
         action, selected = select_menu(app.keys, app.renderer, title, entries, selected=selected,
                                        shortcut_keys=False, actions=("q", "p", ":", "m", "b"),
-                                       footer=" · : Jump · p Practice")
+                                       footer=(": jump", "p practice"))
         if action in (None, "q"):
             return
         if action == "p":
@@ -1075,8 +1076,8 @@ def browse(app: App, parser: argparse.ArgumentParser) -> None:
     while True:
         bank = app.bank
         if live:
-            key, selected = select_menu(app.keys, r, f"Browse   {len(bank.problems)} problems",
-                                        entries, selected=selected)
+            key, selected = select_menu(app.keys, r, "Browse", entries, selected=selected,
+                                        subtitle=f"{len(bank.problems)} problems")
         else:
             if redraw:
                 r.write()

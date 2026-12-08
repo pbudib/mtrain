@@ -35,6 +35,7 @@ from . import tex
 
 RESET = "\x1b[0m"
 _STYLES = {"bold": "\x1b[1m", "dim": "\x1b[2m", "italic": "\x1b[3m", "underline": "\x1b[4m",
+           "reverse": "\x1b[7m",
            "accent": "\x1b[36m", "good": "\x1b[32m", "bad": "\x1b[31m", "warn": "\x1b[33m"}
 
 

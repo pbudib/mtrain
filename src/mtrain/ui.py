@@ -8,7 +8,7 @@ import sys
 import termios
 import tty
 
-from .render import char_width
+from .render import char_width, text_width
 
 
 CURSOR_KEYS = {b"A": "up", b"B": "down", b"C": "right", b"D": "left",
@@ -133,8 +133,65 @@ def fit_line(text: str, width: int) -> str:
     return "".join(cells)
 
 
+def menu_frame(renderer, title: str, subtitle: str, entries: list[tuple], *,
+               selected: int, start: int, visible: int, width: int, rules: bool,
+               shortcut_keys: bool, footer: tuple[str, ...]) -> list[str]:
+    style = renderer.style
+    page = f"{start + 1}–{start + visible} / {len(entries)}" if visible < len(entries) else ""
+    detail = "  ·  ".join(part for part in (subtitle, page) if part)
+    if text_width(title) + text_width(detail) + 2 > width:
+        detail = page if width >= text_width(page) + 8 else ""
+    heading_width = width - (text_width(detail) + 2 if detail else 0)
+    heading = fit_line(title, heading_width)
+    header = style(heading, "bold", "accent")
+    if detail:
+        header += " " * (width - text_width(heading) - text_width(detail)) + style(detail, "dim")
+    lines = [header]
+    rule = style("─" * width, "dim")
+    if rules:
+        lines.append(rule)
+
+    # Reserve a stable right column so shortcuts stay aligned as the list scrolls.
+    key_width = max(text_width(entry[0]) for entry in entries) + (2 if shortcut_keys else 0)
+    body_width = width - key_width - 4
+    for i in range(start, start + visible):
+        key, label, *note = entries[i]
+        mark = "› " if i == selected else "  "
+        if body_width < 4:
+            row = fit_line(mark + label, width)
+            lines.append(style(row, "bold", "reverse") if i == selected else row)
+            continue
+        hint = f"[{key}]" if shortcut_keys else key
+        hint = " " * (key_width - text_width(hint)) + hint
+        label_width = min(body_width, text_width(label))
+        # Give the label priority and use remaining room for metadata.
+        note_width = body_width - label_width - 3
+        description = fit_line(note[0], note_width) if note and note[0] and note_width >= 6 else ""
+        label = fit_line(label, body_width)
+        padding = " " * (body_width - text_width(label) - (text_width(description) + 3
+                                                          if description else 0))
+        suffix = " · " + description if description else ""
+        if i == selected:
+            lines.append(style(mark + label + suffix + padding + "  " + hint, "bold", "reverse"))
+        else:
+            lines.append(mark + label + style(suffix, "dim") + padding + "  " + style(hint, "dim"))
+
+    if rules:
+        lines.append(rule)
+    controls = ("↑↓/jk move", "Enter/l open", "Esc/h back", *footer)
+    guide = "  ·  ".join(controls)
+    if text_width(guide) > width:
+        guide = "jk move  l open  h back"
+        for hint in footer:
+            if text_width(guide) + 2 + text_width(hint) <= width:
+                guide += "  " + hint
+    lines.append(style(fit_line(guide, width), "dim"))
+    return lines
+
+
 def select_menu(keys, renderer, title: str, entries: list[tuple], *,
-                selected: int = 0, shortcut_keys: bool = True, footer: str = "",
+                selected: int = 0, subtitle: str = "", shortcut_keys: bool = True,
+                footer: tuple[str, ...] = (),
                 actions: tuple[str, ...] = ()) -> tuple[str | None, int]:
     """Draw a temporary menu at the current cursor and erase it on exit."""
     if not entries:
@@ -159,24 +216,14 @@ def select_menu(keys, renderer, title: str, entries: list[tuple], *,
             if current_size != size:
                 size = current_size
                 redraw = True
-            visible = min(len(entries), 15, max(1, size.lines - 3))
-            width = max(1, min(renderer.width, size.columns - 1))
+            rules = size.lines >= 9
+            visible = min(len(entries), 15, max(1, size.lines - (5 if rules else 3)))
+            width = max(1, min(renderer.width, size.columns - 1, 68))
             if redraw:
                 start = min(max(start, selected - visible + 1), selected, len(entries) - visible)
-                heading = title
-                if visible < len(entries):
-                    heading += f"  [{start + 1}–{start + visible} of {len(entries)}]"
-                lines = [renderer.style(fit_line(heading, width), "bold")]
-                for i in range(start, start + visible):
-                    key, label, *note = entries[i]
-                    prefix = "› " if i == selected else "  "
-                    content = f"{prefix}{key}  {label}"
-                    if note and note[0]:
-                        content += f"  ·  {note[0]}"
-                    line = fit_line(content, width)
-                    lines.append(renderer.style(line, "accent", "bold") if i == selected else line)
-                guide = "↑↓/jk Move · Enter/l Open · Esc/h Back"
-                lines.append(renderer.style(fit_line(guide + footer, width), "dim"))
+                lines = menu_frame(renderer, title, subtitle, entries, selected=selected,
+                                   start=start, visible=visible, width=width, rules=rules,
+                                   shortcut_keys=shortcut_keys, footer=footer)
                 erase(previous_rows)
                 out.write("\n".join(lines) + "\n")
                 out.flush()
