@@ -4,6 +4,11 @@ If you have a folder of Markdown exercises, check that each file follows the
 [problem format](problem-format.md). Run `mtrain config` to see which bank
 will receive them.
 
+Import only from sources you trust. If you downloaded a bank, review its
+Markdown, figures, source attachments, and symbolic links before opening or
+importing it. `mtrain validate` checks the problem format and figure paths.
+It does not perform a security review of the bank.
+
 ## Markdown files
 
 ```bash

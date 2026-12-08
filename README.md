@@ -5,6 +5,11 @@ works offline. Hints, answers and solutions come from the problem files.
 Record a session to track what you solved, how long it took and where you
 needed help.
 
+**Use trusted problem banks.** mtrain is designed for local use with banks from
+sources you trust. Use the bundled sample bank, your own files, or a collection
+you've reviewed, including its figures and source attachments. See the
+[import guide](docs/importing.md) before using a downloaded bank.
+
 ## Install
 
 On macOS or Linux, install Git and
