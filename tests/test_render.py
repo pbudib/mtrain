@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from mtrain import config as configmod
+from mtrain import tex
 from mtrain.render import MathHelper, Renderer, Terminal, text_width
 
 REPO = Path(__file__).resolve().parent.parent
@@ -96,14 +97,12 @@ def test_rendering_never_raises():
 
 
 @pytest.fixture(scope="session")
-def helper_path(tmp_path_factory):
-    if not shutil.which("go"):
-        pytest.skip("Go is not installed; the typesetting helper cannot be built")
-    target = tmp_path_factory.mktemp("helper") / "mtrain-math"
-    built = subprocess.run(["go", "build", "-o", str(target), "."], cwd=REPO / "mathrender",
-                           capture_output=True, text=True)
-    if built.returncode != 0:
-        pytest.skip(f"helper did not build: {built.stderr[:200]}")
+def helper_path():
+    if not shutil.which("node"):
+        pytest.skip("Node.js is required for graphical integration tests")
+    target = REPO / "mathrender" / "helper.cjs"
+    checked = subprocess.run([str(target), "--check"], capture_output=True, text=True)
+    assert checked.returncode == 0, checked.stderr
     return str(target)
 
 
@@ -133,6 +132,44 @@ def test_helper_fills_whole_cells(helper_path):
     again = helper.render([{**base, "tex": "x^2", "display": False}])
     assert again[0] is inline                          # drawn once per process
     helper.close()
+
+
+def test_latex_commands_errors_and_recovery(helper_path):
+    helper = MathHelper(helper_path)
+    base = {"cw": 10, "ch": 20, "em": 20.0, "color": "#123456", "max_cols": 60,
+            "display": True}
+    try:
+        for src in ("ℝ", "α", "≤", r"\mathscr{F}", r"\overparen{AB}",
+                    r"\newcommand{\myop}{\operatorname{rank}}\myop(A)",
+                    r"\xrightarrow[n\to\infty]{\text{convergência}}",
+                    r"\begin{aligned} a &= b+c \\ &= d \end{aligned}",
+                    r"\begin{align*} a &= b+c \\ &= d \end{align*}",
+                    r"x^2 % trailing comment"):
+            result, = helper.render([{**base, "tex": src}])
+            assert result["ok"], (src, result)
+        for src in (r"\myop{x}", r"\foo{x}", r"\frac{1}{", r"\input{/etc/passwd}"):
+            result, = helper.render([{**base, "tex": src}])
+            assert not result["ok"] and result["error"], (src, result)
+        result, = helper.render([{**base, "tex": "y^2"}])
+        assert result["ok"]                       # one bad formula does not poison the helper
+    finally:
+        helper.close()
+
+
+def test_every_sample_formula_compiles(helper_path):
+    requests = set()
+    sample = REPO / "src" / "mtrain" / "data" / "sample-bank"
+    for path in sample.rglob("*.md"):
+        segments, _ = tex.split_math(path.read_text())
+        requests.update((src, kind == "display") for kind, src in segments if kind != "text")
+    helper = MathHelper(helper_path)
+    try:
+        for src, display in sorted(requests):
+            result, = helper.render([{"tex": src, "display": display, "cw": 10, "ch": 20,
+                                     "em": 20.0, "max_cols": 80, "color": "#dddddd"}])
+            assert result["ok"], (src, result)
+    finally:
+        helper.close()
 
 
 def test_graphical_mode_emits_inline_images(helper_path):

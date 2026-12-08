@@ -109,14 +109,15 @@ fitting it into one terminal row would make it too small to read.
 
 The validator reports unbalanced delimiters, braces and `\left`/`\right`, and
 `\begin`/`\end` mismatches: as errors for a problem marked `ok`, as warnings
-otherwise. On the [`main` branch](https://github.com/pbudib/mtrain/tree/main),
-a formula using a command termtex does not know is still valid; it
-is shown as Unicode text instead of an image. `mtrain show <id>` is the quick
-way to look at the result. The
-[`mathjax-renderer` branch](https://github.com/pbudib/mtrain/tree/mathjax-renderer)
-uses MathJax and resvg instead, falling back to text
-when typesetting fails. Installation and switching instructions are in the
-[README](../README.md#choose-an-installation).
+otherwise. On the [`mathjax-renderer` branch](https://github.com/pbudib/mtrain/tree/mathjax-renderer),
+graphical math uses MathJax TeX notation, including
+matrices, cases and aligned equations. A formula MathJax cannot typeset (for
+example, one containing an undefined command) is shown as Unicode
+text instead of an image. `mtrain show <id>`
+is the quick way to look at the result. The
+[`main` branch](https://github.com/pbudib/mtrain/tree/main) uses termtex and its
+supported-command list instead. Installation and switching instructions are
+in the [README](../README.md#choose-an-installation).
 
 ## Figures
 

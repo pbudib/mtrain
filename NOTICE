@@ -1,8 +1,9 @@
 mtrain
 
-The Go helper uses termtex, and mtrain's list of supported LaTeX commands
-is generated from termtex. Its font data is derived from MathJax.
+The optional helper uses MathJax and its New Computer Modern font package
+(@mathjax/mathjax-newcm-font), and @resvg/resvg-js for PNG rendering.
+npm installs the upstream packages with their respective license notices.
 
-termtex (https://github.com/junosuarez/termtex), Apache License 2.0
-Copyright 2026 Juno Suarez
-Copyright (c) 2009-2026 The MathJax Consortium
+MathJax: https://github.com/mathjax/MathJax
+New Computer Modern: https://github.com/mathjax/MathJax-newcm-font
+resvg-js: https://github.com/thx/resvg-js

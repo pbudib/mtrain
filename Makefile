@@ -10,10 +10,15 @@ install: helper app
 app:
 	uv tool install --force --editable .
 
-# The typesetting helper (needs Go). Without it mtrain still works, in text mode.
+# Keep the installed runtime independent of the source checkout.
 helper:
-	mkdir -p $(PREFIX)/bin
-	cd mathrender && go build -trimpath -ldflags "-s -w" -o $(PREFIX)/bin/mtrain-math .
+	mkdir -p "$(PREFIX)/libexec/mtrain-mathjax" "$(PREFIX)/bin"
+	cp mathrender/package*.json mathrender/helper.cjs "$(PREFIX)/libexec/mtrain-mathjax/"
+	cd "$(PREFIX)/libexec/mtrain-mathjax" && npm ci --ignore-scripts --no-audit --no-fund
+	"$(PREFIX)/libexec/mtrain-mathjax/helper.cjs" --check
+	ln -sf ../libexec/mtrain-mathjax/helper.cjs "$(PREFIX)/bin/mtrain-math"
 
 test:
+	cd mathrender && npm ci --ignore-scripts --no-audit --no-fund
+	node --test mathrender/helper.test.cjs
 	uv run --extra dev python -m pytest -q
