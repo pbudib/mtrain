@@ -113,9 +113,9 @@ otherwise. On the [`main` branch](https://github.com/pbudib/mtrain/tree/main),
 a formula using a command termtex does not know is still valid; it
 is shown as Unicode text instead of an image. `mtrain show <id>` is the quick
 way to look at the result. The
-[`latex-renderer` branch](https://github.com/pbudib/mtrain/tree/latex-renderer)
-uses system LaTeX with `amsmath` and `amssymb` instead, falling back to text
-when compilation fails. Installation and switching instructions are in the
+[`mathjax-renderer` branch](https://github.com/pbudib/mtrain/tree/mathjax-renderer)
+uses MathJax and resvg instead, falling back to text
+when typesetting fails. Installation and switching instructions are in the
 [README](../README.md#choose-an-installation).
 
 ## Figures
